@@ -1,0 +1,208 @@
+:root {
+  font: 500 16px/1.35 Barlow, system-ui, sans-serif;
+  color: #f3f3f1;
+  background: #9dc1c8;
+  color-scheme: dark;
+  --dark: #252724;
+  --surface: #373930;
+  --line: #56584c;
+  --ink: #f3f3f1;
+  --muted: #cccab9;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; overflow: hidden; }
+[hidden] { display: none !important; }
+button, input { font: inherit; }
+button { cursor: pointer; }
+button:focus-visible, input:focus-visible, summary:focus-visible {
+  outline: 2px solid #e8dda8;
+  outline-offset: 3px;
+}
+button, input {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: inherit;
+  border-radius: 3px;
+  min-height: 40px;
+  padding: 8px 12px;
+}
+button:hover { background: #45483c; }
+button:disabled { opacity: 0.7; cursor: default; }
+.primary, #enter { color: #262820; background: #ececea; border-color: #ececea; font-weight: 600; }
+.primary:hover, #enter:hover { background: #f8f8f6; }
+
+#app, #scene, #hud { position: fixed; inset: 0; width: 100%; height: 100%; }
+#scene { display: block; }
+#hud { pointer-events: none; }
+#flight { color: #e6de9a; }
+#reticle { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: none; }
+.locked #reticle { display: block; }
+#reticle::before, #reticle::after {
+  content: '';
+  position: absolute;
+  background: #fffde8;
+  outline: 1px solid #262822;
+  transform: translate(-50%, -50%);
+}
+#reticle::before { width: 13px; height: 2px; }
+#reticle::after { width: 2px; height: 13px; }
+#reticle.target::before, #reticle.target::after { background: #f6cc78; }
+
+.equipment {
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  width: min(96vw, 630px);
+}
+#context {
+  max-width: 100%;
+  color: var(--ink);
+  padding: 4px 10px;
+  font-size: 14px;
+  text-align: center;
+  background: var(--dark);
+}
+#context:empty { display: none; }
+#probe {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 10px;
+  background: #213430;
+  font-size: 14px;
+}
+#probe-bit { font-size: 23px; color: #c3f5de; font-variant-numeric: tabular-nums; }
+#feedback {
+  transform: translate(-50%, 14px);
+  position: absolute;
+  z-index: 1;
+  background: #492d25;
+  border-left: 3px solid #fb9774;
+  color: #fff1df;
+  padding: 6px 10px;
+  text-align: center;
+  max-width: min(340px, 85vw);
+}
+#hotbar, #inventory-bar {
+  margin: 0;
+  padding: 3px;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  width: min(100%, 496px);
+  gap: 2px;
+  background: #242621;
+  border: 1px solid #737366;
+}
+#hotbar li, #inventory-bar li { min-width: 0; }
+.slot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 58px;
+  min-height: 0;
+  border: 1px solid transparent;
+  background: #31332c;
+  color: var(--muted);
+  padding: 0;
+}
+.slot.selected { border-color: #f2e9c2; background: #4a4b3c; color: var(--ink); }
+.slot kbd { position: absolute; left: 4px; top: 2px; font: inherit; font-size: 11px; }
+.slot svg { width: 40px; height: 40px; margin-bottom: 8px; max-width: 90%; }
+.slot[data-item=""] .slot-name { display: none; }
+.slot-name {
+  position: absolute;
+  inset: auto 2px 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  font-size: 11px;
+}
+.shortcuts {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 2px 15px;
+  padding: 2px 11px 4px;
+  background: var(--dark);
+  color: var(--muted);
+  font-size: 13px;
+}
+.shortcuts kbd { color: var(--ink); font: inherit; font-weight: 600; margin-right: 3px; }
+
+#start {
+  position: absolute;
+  bottom: clamp(125px, 20vh, 185px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--dark);
+  padding: 12px;
+  text-align: center;
+  max-width: 94vw;
+  width: max-content;
+}
+#start p { margin: 7px 3px 0; color: var(--muted); font-size: 14px; }
+#enter { width: 100%; min-height: 44px; }
+
+dialog {
+  width: min(480px, 94vw);
+  max-height: 84dvh;
+  overflow: auto;
+  padding: 22px;
+  border: 1px solid #77796b;
+  background: var(--dark);
+  color: var(--ink);
+  border-radius: 4px;
+}
+dialog::backdrop { background: #1e231c66; }
+dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+dialog h2 { font-size: 25px; line-height: 1.1; font-weight: 600; margin: 0; }
+#close { width: 38px; min-height: 36px; padding: 0; font-size: 24px; }
+dialog p { color: var(--muted); margin: 0 0 12px; }
+.menu-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#resume, #project, #create, #discard, #chip-form .primary { grid-column: 1 / -1; }
+.simulation-controls {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr auto;
+  gap: 6px;
+  margin: 16px 0;
+}
+.rate { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.rate input { width: 5.2em; }
+details { margin-top: 9px; }
+summary { cursor: pointer; color: var(--muted); padding: 6px 0; }
+.controls { display: grid; grid-template-columns: max-content 1fr; gap: 5px 13px; font-size: 14px; margin: 7px 0; }
+.controls dt { color: var(--ink); }
+.controls dd { margin: 0; color: var(--muted); }
+.example-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+#inventory-bar { width: 100%; }
+#catalogue {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  margin: 12px 0;
+}
+.item { display: grid; align-content: start; justify-items: center; gap: 1px; min-width: 0; }
+.item svg { width: 47px; height: 47px; }
+.item span { max-width: 100%; overflow-wrap: anywhere; }
+.item small { color: var(--muted); font-size: 12px; }
+#inventory-done { width: 100%; }
+#chip-name, #port-name { display: block; width: 100%; margin: 5px 0 14px; }
+#menu-error { color: #ffd2be; margin-top: 9px; }
+
+@media (max-width: 540px) {
+  .equipment { bottom: 10px; }
+  .slot { height: 46px; }
+  .slot svg { height: 33px; width: 33px; }
+  dialog { padding: 15px; }
+  .simulation-controls { grid-template-columns: 1fr 1fr; }
+  .rate { grid-column: 1 / -1; }
+}
