@@ -82,7 +82,7 @@ Il sommatore riusa i prodotti intermedi delle XOR per il riporto. Il multiplexer
 
 - [x] Il mondo RAM occupa 19×23 celle, inclusa la seconda fila delle impronte, con 37 collegamenti. Tre ingressi D, A, Scrivi e una sola uscita Q.
 - [x] Il [mondo CPU](scripts/cpu.mjs) combina i circuiti in un’unica macchina. In visita premi Invio su Abilita. Al termine verifica PC 4, Out 12, Fermo 1 ed Errore 0.
-- [x] Usa P per i pannelli, V per la vista d’insieme, I per entrare nel chip puntato e Backspace per risalire. L’ispezione segue l’istanza in esecuzione.
+- [x] Usa P per i pannelli, V per la vista d’insieme, I per entrare nel chip puntato e O per risalire. L’ispezione segue l’istanza in esecuzione.
 
 ### Riproducibilità
 

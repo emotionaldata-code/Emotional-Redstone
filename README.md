@@ -29,6 +29,10 @@ La [guida API](docs/api.md) descrive inventario, blueprint atomici, simulazioni 
 
 ## Comandi
 
+Apri **Comandi** prima di entrare nel mondo oppure premi **Esc** e scegli la scheda **Comandi** durante il gioco. La guida si adatta alla visita e all’ispezione. Sotto il mirino, sopra la barra dei pezzi, trovi le azioni disponibili sul bersaglio.
+
+Punta un chip posato o uno dei suoi pin e premi **I** per osservarlo in sola lettura. Ripeti su un chip interno per scendere di un altro livello. Il percorso appare in alto a destra. Premi **O** per tornare indietro di un livello.
+
 | Azione | Comando |
 |---|---|
 | Guardare e camminare | Mouse e WASD |
@@ -38,19 +42,21 @@ La [guida API](docs/api.md) descrive inventario, blueprint atomici, simulazioni 
 | Aprire il menu o l’inventario | Esc o E |
 | Rinomina la leva o la lampada puntata | E |
 | Aprire la chat | T o / |
-| Selezionare uno slot | 1–8 o rotella |
+| Selezionare uno slot | 1–8 o rotella fuori dalla posa libera |
 | Posare un pezzo, cablare o fissare la sonda | Clic sinistro |
 | Rimuovere il bersaglio o annullare il filo in corso | Clic destro |
 | Azionare un ingresso o immettere un valore | Q oppure clic destro sull’ingresso numerico. Maiusc + clic destro lo rimuove |
 | Configurare Input, Output o Splitter prima della posa | B |
 | Inquadrare il circuito | V |
-| Entrare nel chip puntato o tornare al livello precedente | I o Backspace |
+| Entrare nel chip puntato | I |
+| Tornare al livello precedente | O |
 | Mostrare o nascondere i pannelli | P |
 | Selezionare e modificare un ingresso nei pannelli | ↑ e ↓, poi Invio |
 | Ruotare l’anteprima o il pezzo puntato | R o F |
 | Scorrere i fili sotto il mirino | C |
 | Annullare il filo in corso o liberare la sonda | X |
-| Attivare la posa libera dei componenti e regolarne la quota | G, PagSu e PagGiù |
+| Attivare o disattivare la posa libera | G |
+| Alzare o abbassare la quota di un blocco | + o − attivano anche la posa libera. In posa libera puoi usare la rotella |
 
 Con **Filo**, fai clic su un pin o su un filo esistente e poi nello spazio per fissare le curve. Le curve e le deviazioni attorno ai componenti restano alla quota di partenza. Il filo cambia altezza solo per raggiungere un contatto o un filo a una quota diversa. Fai clic su un pin o su un filo per concludere il collegamento.
 
@@ -70,7 +76,7 @@ Scrivi il comando in chat e premi **Invio**. Usa **Tab** per completare comandi 
 
 ## Creare un chip
 
-Usa `/create-chip` e fissa il primo angolo con il clic sinistro. Muovi il mirino per estendere il volume. Il clic destro conferma e **Esc** annulla. Con **G** e **PagSu/PagGiù** puoi selezionare gli angoli a quota libera.
+Usa `/create-chip` e fissa il primo angolo con il clic sinistro. Muovi il mirino per estendere il volume. Il clic destro conferma e **Esc** annulla. Premi **G** per selezionare gli angoli a quota libera e regola l’altezza con **+**, **−** o la rotella.
 
 Il chip eredita nomi e larghezze da Input e Output. A 1 bit sono leve e lampade. Fino a 64 bit puoi usare DEC, HEX, BIN o LED. Collega solo pin di pari larghezza. Lo splitter separa o unisce sezioni dal bit meno significativo, per esempio `4+4+8` per un bus a 16 bit. Dai un nome al chip e assegnalo a uno slot dall’inventario. Il circuito sorgente resta sul banco.
 
