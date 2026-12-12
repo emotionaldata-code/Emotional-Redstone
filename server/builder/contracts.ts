@@ -38,7 +38,7 @@ const connection = z.union([
   })
 ])
 const version = z.int().nonnegative().optional()
-export const compile = z.strictObject({ language: z.literal('assembly'), source: z.string().max(sourceLimit) })
+export const compile = z.strictObject({ language: z.enum(['assembly', 'red']), source: z.string().max(sourceLimit) })
 export const program = compile.extend({ name, input: z.string().max(524288), text: z.boolean() })
 export const removeProgram = z.strictObject({ version: version.unwrap() })
 export const updateProgram = program.extend(removeProgram.shape)

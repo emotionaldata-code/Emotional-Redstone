@@ -43,7 +43,7 @@ export const programs = sqliteTable('programs', {
   id: text().primaryKey(),
   owner: integer().notNull().references(() => users.id),
   name: text().notNull(),
-  language: text({ enum: ['assembly'] }).notNull(),
+  language: text({ enum: ['assembly', 'red'] }).notNull(),
   source: text().notNull(),
   input: text().notNull(),
   text: integer({ mode: 'boolean' }).notNull(),

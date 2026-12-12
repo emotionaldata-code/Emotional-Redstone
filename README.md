@@ -158,7 +158,9 @@ Con `node --import tsx scripts/benchmark-cpu.mjs` provi i quattro profili su una
 
 ## Programmare la CPU
 
-Dalla libreria scegli **Visita CPU 32 bit**, entra e premi **L** oppure invia `/program`. Puoi anche aprire il tuo mondo CPU. Seleziona **Normale** e premi **Esegui** (Ctrl+Invio). L'esempio legge `12 0 -5 9` fino a EOF, stampa `16` e termina. L'[assembly](docs/assembly.md) e il codice macchina si aggiornano mentre scrivi. La console accetta numeri separati da spazi, righe o virgole, oppure testo Unicode, anche da file. Massimo 65.536 parole in ingresso, in uscita vedi le ultime 1.024.
+Dalla libreria scegli **Visita CPU 32 bit**, entra e premi **L** oppure invia `/program`. Puoi anche aprire il tuo mondo CPU. Seleziona **Normale** e premi **Esegui** (Ctrl+Invio). L'esempio legge `12 0 -5 9` fino a EOF, stampa `16` e termina. Scrivi in [Red](docs/red.md) e scegli **Affianca** per seguire [assembly](docs/assembly.md) e codice macchina in tempo reale. Un clic su una riga evidenzia le istruzioni corrispondenti. L’assembly generato è in sola lettura. Per scriverlo a mano seleziona **Nuovo · Assembly**. Il menu contiene anche esempi di conversione decimale e aritmetica a 64 bit su due parole.
+
+La console accetta numeri separati da spazi, righe o virgole, oppure testo Unicode, anche da file. Massimo 65.536 parole in ingresso, in uscita vedi le ultime 1.024.
 
 - **Carica** avvia una CPU a freddo in pausa. **Reset** ricarica lo stesso sorgente. **Esegui** riparte dall'inizio. **Continua** riprende dalla pausa. Alla soglia di un milione di istruzioni la CPU attende un altro Continua.
 - Clic su un numero di riga per fermarti prima del fetch. Avanza di un tick, di un ciclo di clock o di un'istruzione. Controlla PC, IR, registri e flag. Per la RAM usa la casella dell'indirizzo e le frecce.

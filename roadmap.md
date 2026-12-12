@@ -2,7 +2,7 @@
 
 L'obiettivo è eseguire nel simulatore programmi scritti in un nostro linguaggio e risolvere problemi in stile Advent of Code. Il primo programma completo dovrà **leggere una sequenza di interi, sommarli, stampare il risultato e fermarsi**. Leggendo un numero alla volta potremo elaborare anche input più lunghi della RAM.
 
-**Fasi 4.5–5 completate.** Il mondo pubblico `CPU 32 bit` esegue un programma precaricato che somma 7 e 5.
+**Fasi 4.5–6 completate.** Il mondo pubblico `CPU 32 bit` esegue un programma precaricato che somma 7 e 5.
 
 ## Architettura di riferimento
 
@@ -119,13 +119,14 @@ Le prove verificano 38.116 casi sui chip, la scrittura e rilettura di 4.096 paro
 
 ## 6. Linguaggio Red e compilatore live
 
-- [ ] **Stack e funzioni.** Riservare un registro come puntatore allo stack, definire dove salvare parametri e indirizzo di ritorno e implementare chiamate e ritorni.
-- [ ] **Linguaggio e compilatore.** Iniziare con interi, variabili, espressioni, `if`, `while`, `read` e `print`. Aggiungere poi array, funzioni e gestione del testo.
-- [ ] **Libreria per i problemi di programmazione.** Implementare conversione decimale, moltiplicazione, divisione, resto e aritmetica su più parole per risultati oltre i 32 bit. Valutare acceleratori hardware dopo aver misurato i programmi reali.
+- [x] **Stack e funzioni.** R7 indica la base del frame e R6 conserva il ritorno. Le chiamate ricorsive salvano i parametri e i registri necessari in RAM.
+- [x] **[Red](docs/red.md) e compilatore live.** Interi, variabili, espressioni, `if`, `while`, `read`, `print`, array, funzioni e testo. Red, Assembly e Machine Code condividono la mappa delle righe.
+- [x] **Libreria.** Moltiplicazione, divisione e resto in assembly. [Conversioni decimali](examples/decimal.red) e [somma e sottrazione a 64 bit](examples/wide.red) in Red.
+- [x] **Streaming.** La somma restituisce 16 con `12 0 -5 9`, zero a input vuoto e 4.195.328 per 4.097 numeri su RAM completa.
 
 ## 7. Advent of Code
 
-**Traguardo finale.** Compilare il programma di somma e farlo girare sulla CPU simulata. Con input `12, 0, -5, 9` deve stampare `16` una sola volta e fermarsi. Ripetere con input vuoto e con più di 4.096 numeri, poi affrontare un problema completo di Advent of Code.
+- [ ] Risolvere un problema completo in Red. Confrontare risultato, occupazione della memoria e istruzioni eseguite su input di esempio e input reale.
 
 ## Come verificare ogni tappa
 

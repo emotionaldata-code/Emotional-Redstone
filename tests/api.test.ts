@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { assemblyExample } from '../src/program/assembler'
+import { redExample } from '../src/program/red'
 import { CLOCK_PERIOD } from '../src/program/hardware'
 
 const dir = mkdtempSync(join(tmpdir(), 'redstone-'))
@@ -291,6 +292,14 @@ it('esegue in isolamento sulle NAND del mondo e della pubblicazione', async () =
   const privateRun = '/worlds/' + worlds.find(cpu).id + '/run'
   const publicRun = '/chips/' + (await api('/home')).chips.find(cpu).id + '/run'
   const job = { language: 'assembly', source: assemblyExample, input: [12, 0, -5, 9] }
+  const red = { language: 'red', source: redExample }
+  const binary = await api('/compile', red)
+  const pc = binary.sourceLines.indexOf(6)
+  expect(binary.words[pc] >>> 26).toBe(8)
+  expect((await api('/compile', { language: 'assembly', source: binary.assembly })).words).toEqual(binary.words)
+  expect(await api(publicRun, { ...red, input: job.input })).toMatchObject({
+    status: 'halted', consumed: 4, output: [16], flags: { eof: true }
+  })
   await api(privateRun, job, 404)
   expect(await api(privateRun, job, 200, owner)).toMatchObject({
     status: 'halted', consumed: 4, pc: 6, output: [16], flags: { eof: true }

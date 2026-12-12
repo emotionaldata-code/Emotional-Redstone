@@ -1,7 +1,12 @@
+/// <reference types="vite/client" />
+import decimal from '../../examples/decimal.red?raw'
+import wide from '../../examples/wide.red?raw'
 import { api } from '../lobby'
 import { rates, type Action, type Update } from '../session'
-import { assemble, assemblyExample, CompileError, programSize, type Program } from './assembler'
-import { pane } from './pane'
+import { assemblyExample, CompileError, programSize, type Program } from './assembler'
+import { pane, type Pane } from './pane'
+import { redExample } from './red'
+import { translate, type Source } from './translate'
 import type { DebugState } from './runtime'
 import './ide.css'
 
@@ -25,13 +30,15 @@ const html = `
   <select id="speed" aria-label="Velocità"></select><span id="tps"></span>
 </nav>
 <div class="tabs">
+  <button data-tab="red">Red</button>
   <button data-tab="assembly">Assembly</button>
   <button data-tab="machine">Machine Code</button>
   <button data-tab="all">Affianca</button>
   <span id="usage"></span>
 </div>
 <main class="panes">
-  <section><h3>Assembly</h3><div id="assembly" aria-label="Assembly"></div></section>
+  <section><h3>Red <small>Sorgente</small></h3><div id="red" aria-label="Red"></div></section>
+  <section><h3>Assembly <small id="generated">Generato</small></h3><div id="assembly" aria-label="Assembly"></div></section>
   <section><h3>Machine Code <small>PC · HEX · BIN</small></h3><div id="machine" aria-label="Machine Code"></div></section>
 </main>
 <footer><span id="status"></span><span id="notice" role="status"></span></footer>
@@ -46,9 +53,17 @@ const html = `
     <div id="memory" class="cells"></div></section>
 </div>`
 
-type FileData = { name: string; language: 'assembly'; source: string; input: string; text: boolean }
+type FileData = Source & { name: string; input: string; text: boolean }
 type Saved = FileData & { id: string; version: number }
-const example: FileData = { name: 'Somma', language: 'assembly', source: assemblyExample, input: '12 0 -5 9', text: false }
+const example: FileData = { name: 'Somma', language: 'red', source: redExample, input: '12 0 -5 9', text: false }
+const templates: Record<string, FileData> = {
+  red: { ...example, name: '', input: '', source: 'fn main() {\n  print(42)\n}' },
+  assembly: { ...example, language: 'assembly', name: '', input: '', source: 'HALT' },
+  sum: example,
+  decimal: { ...example, name: 'Testo decimale', source: decimal, text: true, input: '-0042' },
+  wide: { ...example, name: 'Somma e differenza 64 bit', source: wide, input: '1 0x80000000 0 0xffffffff' },
+  asmSum: { ...example, language: 'assembly', source: assemblyExample }
+}
 const status = { running: 'In esecuzione', paused: 'In pausa', breakpoint: 'Breakpoint', halted: 'Terminato', fault: 'Errore CPU', limit: 'Limite raggiunto' }
 const hex = (n: number) => '0x' + (n >>> 0).toString(16).padStart(8, '0').toUpperCase()
 const machine = (n: number) => hex(n) + '  ' + n.toString(2).padStart(32, '0').match(/.{8}/g)!.join(' ')
@@ -86,12 +101,12 @@ export function createIde(send: (action: Action) => void, close: () => void) {
   let dirty = false, loading = false
   let selected = 'sum'
   let pc = -1, breaks: number[] = [], output: number[] = []
-  const source = pane(el('assembly'), compile, (n, stop) => select(program?.sourceLines.indexOf(n), stop))
+  let source: Pane, assembly: Pane
+  const red = pane(el('red'), compile, (n, stop) => select(program?.sourceLines.indexOf(n), stop))
   const binary = pane(el('machine'), undefined, (n, stop) => select(n - 1, stop))
-  const panes = [source, binary]
 
   function select(index: number | undefined, stop: boolean) {
-    if (index === undefined || index < 0 || !program) return
+    if (index === undefined || index < 0 || !program || index >= program.words.length) return
     if (stop) {
       breaks = breaks.includes(index) ? breaks.filter(x => x !== index) : [...breaks, index]
       if (debug?.status === 'running') send({ type: 'debug', op: 'continue', breakpoints: breaks })
@@ -101,7 +116,8 @@ export function createIde(send: (action: Action) => void, close: () => void) {
   }
   function mark() {
     if (!program) return
-    source.mark(program.sourceLines[pc], breaks.map(i => program!.sourceLines[i]))
+    if (source === red) red.mark(program.sourceLines[pc], breaks.map(i => program!.sourceLines[i]))
+    assembly.mark(program.lines[pc], breaks.map(i => program!.lines[i]))
     binary.mark(pc + 1, breaks.map(i => i + 1))
   }
   function stop() {
@@ -117,7 +133,9 @@ export function createIde(send: (action: Action) => void, close: () => void) {
     breaks = []
     pc = -1
     try {
-      program = assemble(source.value)
+      program = translate({ language: source === red ? 'red' : 'assembly', source: source.value })
+      if (source === red) assembly.replace(program.assembly)
+      pc = program.sourceLines.indexOf(source.line)
       binary.replace(program.words.map(machine).join('\n'))
       el('usage').textContent = program.words.length + ' / ' + programSize + ' parole'
       notice('Clic sul numero di riga per un breakpoint')
@@ -125,6 +143,7 @@ export function createIde(send: (action: Action) => void, close: () => void) {
     } catch (error) {
       program = undefined
       binary.replace('')
+      if (source === red) assembly.replace('')
       el('usage').textContent = ''
       if (error instanceof CompileError) source.mark(error.line, [], true)
       fail(error)
@@ -135,41 +154,50 @@ export function createIde(send: (action: Action) => void, close: () => void) {
   function tabs(id: string) {
     for (const button of dialog.querySelectorAll<HTMLButtonElement>('[data-tab]')) {
       const tab = button.dataset.tab!
+      button.hidden = tab === 'red' && source !== red
       button.setAttribute('aria-pressed', String(tab === id))
-      if (tab !== 'all') el(tab).parentElement!.hidden = id !== 'all' && tab !== id
+      if (tab !== 'all') el(tab).parentElement!.hidden = button.hidden || (id !== 'all' && tab !== id)
       button.onclick = () => tabs(tab)
     }
     mark()
   }
   function list() {
-    files.replaceChildren(new Option('Nuovo programma', ''), new Option('Esempio · Somma', 'sum'),
+    files.replaceChildren(new Option('Nuovo · Red', 'red'), new Option('Nuovo · Assembly', 'assembly'),
+      new Option('Somma · Red', 'sum'), new Option('Somma · Assembly', 'asmSum'),
+      new Option(templates.decimal.name, 'decimal'), new Option(templates.wide.name, 'wide'),
       ...saved.map(f => new Option(f.name, f.id)))
     files.value = selected
     el('remove').disabled = !current
     el('save').textContent = dirty ? 'Salva •' : 'Salva'
   }
-  function open(file: FileData, savedFile?: Saved) {
-    current = savedFile
+  function open(id: string) {
+    selected = id
+    current = saved.find(f => f.id === id)
+    const file = current ?? templates[id]
+    const generated = file.language === 'red'
+    el('generated').textContent = generated ? 'Generato' : 'Sorgente'
+    assembly?.destroy()
+    assembly = pane(el('assembly'), generated ? undefined : compile, (n, stop) => select(program?.lines.indexOf(n), stop))
+    source = generated ? red : assembly
     filename.value = file.name
     stdin.value = file.input
     format.selectedIndex = +file.text
     source.replace(file.source)
     compile()
-    selected = current?.id ?? (file === example ? 'sum' : '')
+    tabs(innerWidth < 920 ? file.language : 'all')
     dirty = false
     el('stdout').textContent = ''
     list()
   }
   files.onchange = () => {
     if (dirty && !confirm('Scartare le modifiche non salvate?')) { files.value = selected; return }
-    const next = saved.find(f => f.id === files.value)
-    open(next ?? (files.value ? example : { ...example, name: '', source: 'HALT', input: '' }), next)
+    open(files.value)
   }
   filename.oninput = changed
   stdin.oninput = format.onchange = () => { changed(); stop() }
   el('save').onclick = async () => {
     if (!filename.value.trim()) { filename.focus(); return notice('Scegli un nome.', true) }
-    const body: FileData = { language: 'assembly', name: filename.value.trim(), source: source.value, input: stdin.value, text: !!format.selectedIndex }
+    const body: FileData = { language: source === red ? 'red' : 'assembly', name: filename.value.trim(), source: source.value, input: stdin.value, text: !!format.selectedIndex }
     files.disabled = el('save').disabled = el('remove').disabled = true
     try {
       const file = await api<Saved>(current ? '/programs/' + current.id : '/programs', 'POST',
@@ -185,11 +213,13 @@ export function createIde(send: (action: Action) => void, close: () => void) {
   }
   el('remove').onclick = async () => {
     if (!current || !confirm('Eliminare ' + current.name + '?')) return
+    files.disabled = el('save').disabled = el('remove').disabled = true
     try {
       await api('/programs/' + current.id + '/delete', 'POST', { version: current.version })
       saved = saved.filter(f => f.id !== current!.id)
-      open(example)
+      open('sum')
     } catch (error) { fail(error) }
+    finally { files.disabled = el('save').disabled = false; el('remove').disabled = !current }
   }
   const file = el<HTMLInputElement>('file')
   el('import').onclick = () => file.click()
@@ -263,7 +293,7 @@ export function createIde(send: (action: Action) => void, close: () => void) {
     for (const op of ['tick','cycle','instruction']) el(op).disabled = running || finished || loading
     for (const id of ['address','prev','next']) el(id).disabled = !debug
     el('status').textContent = debug ? status[debug.status] + '  ·  PC ' + debug.pc + '  ·  ' +
-      (debug.phase === 'execute' ? 'Esecuzione' : 'Lettura') + '  ·  IR ' + hex(debug.ir) + '  ·  ' + debug.instructions + ' istr.' : 'Pronto'
+      (finished ? '' : (debug.phase === 'execute' ? 'Esecuzione' : 'Lettura') + '  ·  ') + 'IR ' + hex(debug.ir) + '  ·  ' + debug.instructions + ' istr.' : 'Pronto'
     el('flags').textContent = debug ? Object.entries(debug.flags).map(([k, v]) => (k === 'eof' ? 'EOF' : k[0].toUpperCase()) + +v).join('  ') : ''
     el('consumed').textContent = debug ? debug.consumed + ' letti' : ''
     cells('registers', debug?.registers, i => 'R' + i)
@@ -300,13 +330,12 @@ export function createIde(send: (action: Action) => void, close: () => void) {
     lastRender = performance.now()
     render()
   }
-  open(example)
-  tabs(innerWidth < 920 ? 'assembly' : 'all')
+  open('sum')
   api<Saved[]>('/programs').then(data => { saved = data; list() }).catch(fail)
   return {
     show() { dialog.showModal(); render(); source.focus() },
     hide() { dialog.close() },
     update,
-    destroy() { panes.forEach(p => p.destroy()); dialog.remove() }
+    destroy() { [red, assembly, binary].forEach(p => p.destroy()); dialog.remove() }
   }
 }

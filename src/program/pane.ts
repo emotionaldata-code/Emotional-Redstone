@@ -4,20 +4,28 @@ import { EditorState, StateEffect, StateField, type Extension } from '@codemirro
 import { Decoration, EditorView, keymap, lineNumbers, type DecorationSet } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
 
-const language = StreamLanguage.define({
+const language = (red: boolean) => StreamLanguage.define({
   token(s) {
     if (s.eatSpace()) return null
-    if (s.match(/(?:;|#|\/\/).*/)) return 'comment'
+    if (s.match(red ? /\/\/.*/ : /(?:;|#|\/\/).*/)) return 'comment'
+    if (red) {
+      if (s.match(/(?:fn|let|if|else|while|break|continue|return|true|false)\b/)) return 'keyword'
+      if (s.match(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/)) return 'string'
+      if (s.match(/[a-z_]\w*(?=\s*\()/i)) return 'variableName.special'
+      if (s.match(/[a-z_]\w*/i)) return null
+    }
     if (s.match(/(?:0x[\da-f]+|0b[01]+|\d+)/i)) return 'number'
     if (s.match(/R[0-7]\b/i)) return 'variableName.special'
     if (s.match(/\w+:/)) return 'labelName'
     if (s.match(/[A-Z]+\b/)) return 'keyword'
+    if (s.match(/\w+/)) return null
     s.next()
     return null
   }
 })
 const colors = HighlightStyle.define([
   { tag: tags.keyword, color: '#ffac84' },
+  { tag: tags.string, color: '#bce99c' },
   { tag: tags.number, color: '#e9da8c' },
   { tag: tags.special(tags.variableName), color: '#8fdad2' },
   { tag: tags.labelName, color: '#c6b1f1' },
@@ -38,7 +46,7 @@ export type Pane = ReturnType<typeof pane>
 
 export function pane(parent: HTMLElement, changed: (() => void) | undefined, select: (line: number, stop: boolean) => void) {
   const extensions: Extension = [
-    EditorView.theme({}, { dark: true }), lines, language, syntaxHighlighting(colors), bracketMatching(),
+    EditorView.theme({}, { dark: true }), lines, language(parent.id === 'red'), syntaxHighlighting(colors), bracketMatching(),
     EditorView.contentAttributes.of({ 'aria-label': parent.getAttribute('aria-label')! }),
     lineNumbers({
       formatNumber: n => parent.id === 'machine' ? String(n - 1).padStart(3, '0') : String(n),
@@ -63,6 +71,7 @@ export function pane(parent: HTMLElement, changed: (() => void) | undefined, sel
   const view = new EditorView({ parent, extensions })
   let last = ''
   return {
+    get line() { return view.state.doc.lineAt(view.state.selection.main.head).number },
     get value() { return view.state.doc.toString() },
     replace(text: string) {
       if (text === view.state.doc.toString()) return

@@ -56,7 +56,6 @@
 #ide #notice.error { color: #ffad8e; }
 #ide :is(.panes,.console) { display: flex; min-width: 0; overflow: hidden; gap: 1px; background: var(--edge); }
 #ide section { min-width: 0; flex: 1; background: var(--bg); display: grid; grid-template-rows: auto 1fr; overflow: hidden; }
-#ide section:has(#machine) { flex-grow: 1.15; }
 #ide h3 { padding: 4px 12px; min-height: 36px; font-size: 14px; font-weight: 600; }
 #ide h3 :is(small,select,input) { margin-left: auto; font-size: 12px; white-space: pre; }
 #ide h3 :is(select,button,input) { min-height: 24px; padding: 1px 6px; font-size: 13px; }
@@ -96,3 +95,6 @@
   #ide .console { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); grid-template-rows: repeat(2,170px); }
   #ide[open] { grid-template-rows: auto auto auto minmax(270px,1fr) auto auto; }
 }
+#ide section:has(#assembly) { flex-grow: .86; }
+#ide section:has(#machine) { flex-grow: 1.28; }
+#ide #red .cm-scroller, #ide #assembly .cm-scroller { font-size: clamp(12px, 1vw, 15px); }

@@ -247,7 +247,7 @@ Le bozze sono private per account. Puoi salvare anche codice incompleto. La comp
 | POST /worlds/:id/run | Compila ed esegue sulla CPU del proprio mondo, individuato con `GET /worlds` |
 | POST /chips/:id/run | Usa la CPU visitabile della libreria con l’ID numerico pubblico da `GET /home` |
 
-Usa `language:"assembly"` e un `source` fino a 65.536 caratteri. Nelle bozze `input` è il contenuto della console come stringa fino a 524.288 caratteri e `text` è un booleano che seleziona la modalità testo. Su versione obsoleta il server risponde 409. Rileggi la bozza prima di riconciliare le modifiche.
+Usa `language:"red"` per [Red](red.md) oppure `language:"assembly"` per le istruzioni native e un `source` fino a 65.536 caratteri. Nelle bozze `input` è il contenuto della console come stringa fino a 524.288 caratteri e `text` è un booleano che seleziona la modalità testo. Su versione obsoleta il server risponde 409. Rileggi la bozza prima di riconciliare le modifiche.
 
 L'[assembler](assembly.md) produce fino a 512 parole senza segno a 32 bit. Per ogni indirizzo `pc`, leggi `words[pc]` per il codice macchina, `lines[pc]` per la riga assembly e `sourceLines[pc]` per la riga sorgente. Gli indirizzi partono da 0 e le righe da 1. In caso di errore di compilazione ricevi HTTP 422 con `errors[0].code === 'compile'`, `line` e `message`.
 
@@ -265,6 +265,10 @@ const stopped = await api(path, { ...code, input: [7, 5], breakpoints: [3] })
 assert.equal(stopped.status, 'breakpoint')
 assert.equal(stopped.registers[2], 12)
 assert.equal(binary.sourceLines[stopped.pc], 4)
+const red = { language: 'red', source: 'fn main() { print(read() + read()) }' }
+const generated = await api('/compile', red)
+assert.deepEqual((await api('/compile', { language: 'assembly', source: generated.assembly })).words, generated.words)
+assert.deepEqual((await api(path, { ...red, input: [7, 5] })).output, [12])
 ```
 
 Ogni `/run` inizializza una nuova simulazione a NAND, carica la memoria programma tramite i pin e avvia il clock. Oltre a `language` e `source` accetta questi campi facoltativi.

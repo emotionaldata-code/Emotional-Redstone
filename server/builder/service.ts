@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { and, asc, count, eq, getTableColumns } from 'drizzle-orm'
 import { DriverConflict } from '../../src/compiler'
 import { Lab } from '../../src/lab'
-import { assemble, CompileError } from '../../src/program/assembler'
+import { CompileError } from '../../src/program/assembler'
+import { translate } from '../../src/program/translate'
 import { Runtime } from '../../src/program/runtime'
 import { rates } from '../../src/session'
 import { OccupiedCell } from '../../src/world'
@@ -43,10 +44,10 @@ function execute({ operation, owner, id, body }: Job): Reply {
     }
     return db.select({ id: programs.id }).from(programs).where(own).get() ? conflict() : missing()
   }
-  if (operation === 'compile') return reply(assemble(parse(compile, body).source))
+  if (operation === 'compile') return reply(translate(parse(compile, body)))
   if (operation === 'runWorld' || operation === 'runChip') {
-    const { source, input, breakpoints, maxTicks, ramStart } = parse(runProgram, body)
-    const { words } = assemble(source)
+    const { input, breakpoints, maxTicks, ramStart, ...code } = parse(runProgram, body)
+    const { words } = translate(code)
     let ref = { owner, id }
     if (operation === 'runChip') {
       if (!Number.isSafeInteger(Number(id))) return missing()

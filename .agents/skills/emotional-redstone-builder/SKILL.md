@@ -62,3 +62,10 @@ assert.equal((await api('/chips/' + saved.id + '/test', { cases })).failed, 0)
 - Prima di salvare controlla ordine, nomi e regione inclusiva. Includi le giunzioni dei rami interni. Comunica ID del chip privato, versione del mondo e risultati. La pubblicazione è separata.
 
 Per un esempio sequenziale completo consulta [tests/api.test.ts](../../../tests/api.test.ts).
+
+## Programmi sulla CPU
+
+- Usa `GET /home` e cerca la pubblicazione visitabile `CPU 32 bit`. Il percorso di prova è `/chips/<id numerico pubblico>/run`. Per una CPU privata usa `/worlds/<uuid>/run`. Queste prove sono isolate, compreso lo stato iniziale di registri e RAM.
+- Passa `{language:'red',source}` o `{language:'assembly',source}` a `POST /compile`. Verifica `words.length <= 512`. Per il debug converti la riga sorgente a indirizzo con `sourceLines.indexOf(riga)`, controllando che il risultato sia ≥ 0. Le righe partono da 1 e gli indirizzi da 0.
+- Invia lo stesso oggetto a `POST …/run` con `input:number[]`, `breakpoints`, `ramStart` e `maxTicks` secondo [la guida API](../../../docs/api.md#programmi-e-cpu). Verifica `status`, `output`, `consumed`, registri, flag e RAM. Su `limit` controlla `reason` e per esecuzioni lunghe usa il debugger in gioco o `Runtime` locale. Un risultato parziale non dimostra l’arresto del programma.
+- Testa almeno input vuoto, zeri e negativi, poi dati sopra 4.096 elementi se il programma è in streaming. Conserva le bozze richieste in `/programs` con versione e input in formato testo. Per esempi consulta [Red](../../../docs/red.md), [Assembly](../../../docs/assembly.md) e [i test HTTP](../../../tests/api.test.ts).
