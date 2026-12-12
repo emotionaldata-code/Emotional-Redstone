@@ -1,21 +1,21 @@
 # Emotional Redstone
 
-Laboratorio di logica digitale in prima persona. Collega leve, NAND e lampade, prova il circuito e salvalo come chip. Un chip può contenere altri chip. Il banco iniziale è vuoto e il menu offre anche esempi cablati, dalla NAND al registro D e al sommatore completo.
+Laboratorio di logica digitale in prima persona. Collega leve, NAND e lampade, prova il circuito e salvalo come chip. Un chip può contenere altri chip.
 
-Mondo, progetti e libreria vivono nella scheda del browser. Un aggiornamento della pagina ricomincia con un banco vuoto. Motore, texture, icone e font funzionano in locale.
+Accedi o registrati con username e password. Dalla home puoi creare, aprire ed eliminare i tuoi mondi. Ogni mondo ha un solo posto in modalità modifica, riservato al proprietario. I circuiti, lo stato della simulazione e i chip sono salvati in SQLite. L’inventario dei chip è condiviso tra i mondi del tuo account. La libreria in home raccoglie i chip pubblicati e permette di aggiungerli al proprio inventario con le dipendenze necessarie. Con **Visita** puoi esplorare in sola lettura l’ultimo salvataggio del mondo dove l’autore ha creato il chip, anche mentre ci sta giocando. Punta una leva e premi **Q** per provare il circuito. La simulazione gira nel tuo browser al tick rate del mondo, anche se l’autore lo ha lasciato in pausa. Ricaricando la pagina o rientrando in visita riparti dal salvataggio dell’autore. I chip creati prima del tracciamento del mondo d’origine si possono ancora importare.
+
+L’autore può ritirare un chip con **Ritira** nella libreria o dalla chat. Il ritiro chiude l’accesso a nuove visite e importazioni tramite quel chip. Le copie già importate restano utilizzabili. Eliminare un mondo conserva i chip e le loro pubblicazioni. In inventario, fai clic destro sul chip o selezionalo con Tab e premi Canc per eliminarlo. La conferma libera gli slot e ritira l’eventuale pubblicazione. Le istanze già posate e i circuiti che lo contengono continuano a funzionare. Puoi importare di nuovo un chip ancora pubblico.
 
 ## Avvio
 
-Per avviare il gioco servono Node.js 22.12 o successivo e un browser desktop con WebGL2.
+Servono Node.js 22.12 o successivo e un browser desktop con WebGL2.
 
 ```sh
 npm ci
-npm run dev
-npm test
-npm run build
+npm run dev:server
 ```
 
-Apri l’indirizzo stampato da Vite. Clicca sul mondo o su **Entra nel laboratorio** per catturare il mouse.
+In un secondo terminale avvia `npm run dev` e apri [il laboratorio](http://127.0.0.1:5173/). Vite inoltra API, matchmaking e WebSocket al backend locale sulla porta 2567.
 
 ## Comandi
 
@@ -26,41 +26,55 @@ Apri l’indirizzo stampato da Vite. Clicca sul mondo o su **Entra nel laborator
 | Attivare o disattivare il volo | Due pressioni rapide di Spazio |
 | Salire o scendere in volo | Tieni premuto Spazio o Maiusc |
 | Aprire il menu o l’inventario | Esc o E |
-| Nominare un ingresso o un’uscita del progetto chip | Punta una leva o una lampada e premi E |
+| Rinomina la leva o la lampada puntata | E |
+| Aprire la chat | T o / |
 | Selezionare uno slot | 1–8 o rotella |
 | Posare un pezzo, cablare o fissare la sonda | Clic sinistro |
 | Rimuovere il bersaglio o annullare il filo in corso | Clic destro |
 | Azionare la leva puntata | Q |
-| Ruotare l’anteprima o il pezzo puntato | R o T |
+| Ruotare l’anteprima o il pezzo puntato | R o F |
 | Scorrere i fili sotto il mirino | C |
 | Annullare il filo in corso o liberare la sonda | X |
 | Attivare la posa libera dei componenti e regolarne la quota | G, PagSu e PagGiù |
-| Mettere in pausa o riprendere | P |
-| Mettere in pausa e avanzare di esattamente un tick | O |
-| Impostare la velocità della simulazione | Campo tick/s nel menu, da 1 a 1000 |
 
-Nell’inventario scegli uno slot e poi il pezzo da assegnare. Per cablare, seleziona il filo e clicca i due contatti. Tra i due clic puoi fissare punti di passaggio. Le curve e le deviazioni attorno ai componenti restano alla quota di partenza. Il filo cambia altezza solo per raggiungere un contatto o un filo a una quota diversa. Agganciati a un tratto per creare una giunzione. Il nodo a rombo distingue la giunzione da un incrocio. Le prese piatte sono ingressi, i contatti a rombo sui componenti sono uscite.
+Con **Filo**, fai clic su un pin o su un filo esistente e poi nello spazio per fissare le curve. Le curve e le deviazioni attorno ai componenti restano alla quota di partenza. Il filo cambia altezza solo per raggiungere un contatto o un filo a una quota diversa. Fai clic su un pin o su un filo per concludere il collegamento.
 
-Con la sonda evidenzia un’intera rete e leggi valore, pilota, numero di ingressi e tick. Un clic fissa la rete mentre ti muovi o fai avanzare la simulazione. La posa libera di un solido usa un piano orizzontale alla quota indicata, regolabile anche mentre voli.
+Scrivi il comando in chat e premi **Invio**. Usa **Tab** per completare comandi e nomi dei chip.
 
-Per il primo chip, apri **Nuovo progetto chip** dal menu. Collega una leva a entrambi gli ingressi della NAND e l’uscita della NAND a una lampada. In pausa, aziona la leva e avanza di due tick per vedere la lampada commutare. Punta la leva o la lampada e premi **E** per dare un nome alla porta corrispondente. Il progetto usa le leve come ingressi e le lampade come uscite, in ordine di posa. Scegli **Crea chip**, dai un nome e assegna il chip a uno slot dall’inventario. Il nome appare sopra ogni chip piazzato e il mirino mostra i nomi delle porte quando le punti. Al ritorno, il banco principale riprende dalla posizione, dalla visuale e dallo stato in cui l’hai lasciato.
+| Comando | Azione |
+|---|---|
+| `/help` | Elenca i comandi |
+| `/set-tick 20` | Imposta la frequenza obiettivo da 1 a 1.000.000 tick/s. I nuovi mondi partono a 10.000 tick/s. |
+| `/pause` | Ferma i tick automatici |
+| `/step` | Avanza di un tick e resta in pausa |
+| `/continue` | Riprende i tick automatici |
+| `/create-chip` | Avvia la selezione del circuito |
+| `/publish-chip Nome del chip` | Pubblica un chip del tuo inventario nella libreria |
+| `/unpublish-chip Nome del chip` | Ritira un tuo circuito dalla libreria |
+| `/home` | Torna alla lista dei mondi |
+
+## Creare un chip
+
+Usa `/create-chip` e fissa il primo angolo con il clic sinistro. Muovi il mirino per estendere il volume. Il clic destro conferma e **Esc** annulla. Con **G** e **PagSu/PagGiù** puoi selezionare gli angoli a quota libera.
+
+Il chip prende le leve come ingressi e le lampade come uscite, conservando i nomi impostati con **E**. Dai un nome al chip e assegnalo a uno slot dall’inventario. Il circuito sorgente resta sul banco.
 
 ## Nucleo e verifica
 
 - Il modello descrive celle, pin, percorsi e definizioni. Un comando di modifica convalida la topologia prima di pubblicarla. [world.ts](src/world.ts) · [lab.ts](src/lab.ts)
 - Il compilatore risolve reti e confini dei chip, riusa i loro schemi compilati e prepara le maschere di fan-out per lato della NAND. [compiler.ts](src/compiler.ts)
-- Il simulatore applica gli eventi simultanei, poi valuta le NAND interessate e accoda le uscite cambiate per il tick dopo. Una modifica strutturale migra uscite ed eventi pendenti per identità stabile. [simulator.ts](src/simulator.ts)
-- Il motore gira in un solo worker. Il banco principale resta sospeso durante il progetto. Ogni aggiornamento porta l’identità del mondo e il tick. [session.worker.ts](src/session.worker.ts)
+- Il simulatore applica gli eventi simultanei, valuta le NAND interessate e accoda le uscite cambiate per il tick dopo. A riposo avanza direttamente il contatore. Se il circuito è pesante, rallenta il tempo simulato per mantenere reattivo il server. [simulator.ts](src/simulator.ts)
+- Colyseus convalida i comandi e trasmette gli aggiornamenti. Ogni mondo attivo usa un worker dedicato per compilazione, simulazione e salvataggi. Alla chiusura il worker completa i comandi in coda e salva prima di liberare il mondo. Visite e importazioni usano un worker condiviso. [room.ts](server/room.ts) · [world.worker.ts](server/world.worker.ts) · [library.ts](server/library.ts)
 - L’editor gestisce input, puntamento e rendering a zone. Un cambio di bit aggiorna i colori delle istanze interessate. [editor.ts](src/editor.ts) · [drawing.ts](src/drawing.ts)
 - `npm test` copre le tre XOR tick per tick, un sommatore completo, un clock senza ingressi, registro e memoria, impronte, incroci e diramazioni. Confronta anche i due percorsi con un simulatore scalare indipendente.
 
-Il test browser richiede Chrome installato e un server del laboratorio già avviato.
+Il test browser richiede Chrome e un server già avviato. Avvia il backend con un `DATABASE_PATH` dedicato ai test perché lo script crea account, mondi e chip pubblici.
 
 ```sh
 LAB_URL=http://127.0.0.1:5173/ npm run test:browser
 ```
 
-Lo script usa mouse catturato, tastiera e menu reali. Costruisce e prova il primo chip e una sua copia annidata, verifica il ripristino del banco, prova otto fili paralleli con incrocio e diramazione e controlla l’isolamento tra contesti e il reset della pagina. Blocca le richieste a origini esterne. Con `LAB_SCREENSHOT=/tmp/rete.png` cattura la rete con la sonda fissata.
+Lo script usa mouse catturato, tastiera, chat e menu reali. Estrae e prova un chip e una sua copia annidata, verifica il circuito sorgente, prova otto fili paralleli con incrocio e diramazione e controlla login, isolamento tra utenti, pubblicazione, importazione e riapertura di un mondo salvato. Blocca le richieste a origini esterne. Con `LAB_SCREENSHOT=/tmp/rete.png` cattura la rete con la sonda fissata.
 
 ## Benchmark dei fili
 
@@ -86,41 +100,24 @@ Misura di riferimento su Intel Core Ultra 7 255H e Node 24.18.0, con 12.000 tick
 
 Le parole consentono a un fronte comune di aggiornare 125 maschere, una per gruppo di 32 NAND. La selezione automatica passa alla valutazione in parallelo da otto posizioni interessate per parola. Il caso locale resta scalare. Negli scenari misurati il clock comune con uscite stabili è circa sette volte più rapido in automatico. I due scenari con uscite che cambiano mostrano quanto incidono la coda, l’applicazione delle uscite e le maschere dei destinatari.
 
-## Servire dist/
+## Produzione e migrazioni
 
-Dopo `npm run build`, copia il contenuto di `dist/` in `/srv/redstone`. Asset e worker usano percorsi relativi. Le configurazioni seguenti pubblicano il gioco sotto `/redstone/`.
-
-### Nginx
-
-Inserisci le due direttive in un blocco `server` con i tipi MIME standard caricati.
-
-```nginx
-location = /redstone {
-    return 301 /redstone/;
-}
-
-location /redstone/ {
-    alias /srv/redstone/;
-    index index.html;
-}
-```
-
-### Caddy
-
-Inserisci le direttive nel blocco del sito.
-
-```caddyfile
-redir /redstone /redstone/ permanent
-
-handle_path /redstone/* {
-    root * /srv/redstone
-    file_server
-}
-```
-
-Per servire alla radice, usa `root /srv/redstone;` e `index index.html;` con Nginx, oppure `root * /srv/redstone` e `file_server` con Caddy. Puoi verificare la build localmente con il server statico di Python.
+### Con Docker Compose
 
 ```sh
-python3 -m http.server 4180 --bind 127.0.0.1 --directory dist
-LAB_URL=http://127.0.0.1:4180/ npm run test:browser
+docker compose up -d --build
 ```
+
+Apri [il laboratorio](http://localhost:8080/). Per cambiare la porta locale puoi usare `APP_PORT=8081 docker compose up -d --build`. L’immagine serve il client compilato, le API e le stanze Colyseus. Il volume `redstone-data` contiene SQLite con account, mondi e chip. Per aggiornare, ripeti il comando di avvio dalla stessa directory. Il nuovo container riutilizza il volume e applica le migrazioni pendenti. Per pubblicarlo, configura il reverse proxy HTTPS dell’host verso `127.0.0.1:8080`, conservando l’header `Host` e inoltrando i WebSocket.
+
+### Con Node.js
+
+```sh
+npm ci
+npm run build
+NODE_ENV=production DATABASE_PATH=/var/lib/redstone/redstone.sqlite npm start
+```
+
+Il backend serve anche `dist/`. Collega un reverse proxy HTTPS alla porta 2567 con supporto WebSocket e conservazione dell’header `Host`. I cookie in produzione richiedono HTTPS. Configura `TRUST_PROXY` con l’indirizzo o la subnet del reverse proxy se vuoi usare l’IP del client per limitare i tentativi di accesso. `HOST`, `PORT` e `DATABASE_PATH` configurano ascolto e posizione del database. Usa un volume persistente se avvii il backend in un container. Questa configurazione usa una singola istanza del backend.
+
+Drizzle applica le migrazioni pendenti prima che il server inizi ad ascoltare. Per una modifica allo schema, aggiorna [schema.ts](server/schema.ts), esegui `npm run db:generate -- --name nome_modifica` e committa i file generati in `migrations/`. Includi il database nei backup e le migrazioni nel pacchetto di deploy.

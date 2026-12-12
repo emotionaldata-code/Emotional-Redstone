@@ -1,0 +1,9 @@
+.git
+.taste-skill
+node_modules
+dist
+data
+test-results
+.env
+.env.*
+*.sqlite*

@@ -1,0 +1,11 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:2567"
+    volumes:
+      - redstone-data:/app/data
+
+volumes:
+  redstone-data:
