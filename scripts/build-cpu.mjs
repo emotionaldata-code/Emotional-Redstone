@@ -1,6 +1,7 @@
 // Populate a fresh local library. Use a separate account to avoid replacing player worlds.
 import { randomBytes, randomUUID } from 'node:crypto'
 import { eq } from 'drizzle-orm'
+import { CLOCK_PERIOD } from '../src/program/hardware.ts'
 import { assemble } from './cpu.mjs'
 import { boards, library } from './circuits.mjs'
 import { hashPassword } from '../server/auth.ts'
@@ -25,7 +26,7 @@ for (const { lab } of boards.values()) {
 }
 // LDI R0, 7 · LDI R1, 5 · ADD R2, R0, R1 · OUT R2 · HALT
 set(cpu,{ Reset:1 })
-set(cpu,{ Abilita:1 },850)
+set(cpu,{ Abilita:1 },CLOCK_PERIOD)
 set(cpu,{ Abilita:0, Programma:1 })
 for (const [Indirizzo,Codice] of [0x0c000007,0x0c800005,0x21020000,0x4c200000,0x04000000].entries()) {
   set(cpu,{ Indirizzo,Codice })

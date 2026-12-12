@@ -2,7 +2,7 @@
 
 L'obiettivo è eseguire nel simulatore programmi scritti in un nostro linguaggio e risolvere problemi in stile Advent of Code. Il primo programma completo dovrà **leggere una sequenza di interi, sommarli, stampare il risultato e fermarsi**. Leggendo un numero alla volta potremo elaborare anche input più lunghi della RAM.
 
-**Fasi 4.5–4.8 completate.** Il mondo pubblico `CPU 32 bit` esegue un programma precaricato che somma 7 e 5.
+**Fasi 4.5–4.9 completate.** Il mondo pubblico `CPU 32 bit` esegue un programma precaricato che somma 7 e 5.
 
 ## Architettura di riferimento
 
@@ -50,7 +50,7 @@ La [guida alle istruzioni](docs/isa.md) documenta i 26 opcode supportati e un pr
 
 | # | Chip | Funzione |
 |---|---|---|
-| 13 | CLOCK 2 fasi | Prepara e Avanza alternati, periodo di 1.030 tick |
+| 13 | CLOCK 2 fasi | Prepara e Avanza alternati, periodo di 262 tick |
 | 14 | Memoria programma 16x32 | Contiene 16 parole e segnala FuoriProgramma oltre l’indirizzo 15 |
 | 15 | Instruction Register | Acquisisce D con CaricaIR |
 | 16 | Instruction Decoder 32 bit | Estrae operandi, costanti, operazione e segnali di comando |
@@ -74,7 +74,7 @@ La [guida alle istruzioni](docs/isa.md) documenta i 26 opcode supportati e un pr
 | MUX 32 bit | 256 | 97 |
 | ALU 32 bit | 2.946 | 1.774 |
 | RAM 4096×32 | 1.794.703 | 940.846 |
-| CPU con RAM completa | 1.812.881 | 951.211 |
+| CPU con RAM completa | 1.812.881 | 950.731 |
 
 Il sommatore riusa i prodotti intermedi delle XOR per il riporto. Il multiplexer condivide l’inversione del selettore fra tutte le linee. La RAM usa un solo selettore di scrittura per gruppo di banchi. I conteggi misurano il grafo compilato, i tempi di propagazione dipendono dall’operazione.
 
@@ -103,7 +103,7 @@ Le prove verificano 38.116 casi sui chip, la scrittura e rilettura di 4.096 paro
 
 ## Fase 4.9 — Clock e simulazione
 
-- [ ] Ridurre il periodo del clock e il costo del percorso di simulazione mantenendo il ritardo fisico di ogni NAND.
+- [x] Clock a 262 tick, 524 per istruzione ordinaria. Il simulatore filtra le NAND con uscita invariata tramite maschere e controlla più spesso il budget sui tick pesanti. Ogni NAND conserva un tick di ritardo.
 
 ## Fase 4.10 — Memoria programma
 

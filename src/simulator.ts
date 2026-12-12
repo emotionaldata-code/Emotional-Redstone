@@ -186,7 +186,9 @@ export class Simulator {
         break
       }
       this.step('auto', collect)
-      if (budgetMs !== undefined && performance.now() >= deadline) break
+      // Sparse ticks are cheaper than reading the clock. Check every dense burst immediately.
+      if (budgetMs !== undefined && ((i & 15) === 15 || this.work.fanout > 512 || this.pendingCount > 512)
+        && performance.now() >= deadline) break
     }
     return [...changed]
   }
@@ -230,6 +232,13 @@ export class Simulator {
           mask ^= bit
         }
       } else {
+        if (mode === 'auto') {
+          // Inputs are already packed by commit. Skip sparse gates whose output
+          // won't change, avoiding random reads of the two source nets.
+          const stable = mask & ((this.left[group] & this.right[group]) ^ this.output[group])
+          work.scalar += popcount(stable)
+          mask ^= stable
+        }
         while (mask) {
           const bit = mask & -mask
           const gate = offset + 31 - Math.clz32(bit)

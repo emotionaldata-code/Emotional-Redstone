@@ -51,6 +51,8 @@ La RAM da 4.096 parole usa i 12 bit inferiori di A. Gli indirizzi superiori si r
 
 ## Sequenza di un'istruzione
 
+Il clock impiega 262 tick per ciclo. Un'istruzione ordinaria richiede due cicli, 524 tick in totale. Dal primo tick con `Abilita` a 1, `Prepara` resta alto dai tick 7 a 39 inclusi, `Avanza` da 139 a 169 inclusi. Al tick 262 entrambe le uscite sono basse e puoi campionare il risultato.
+
 Ogni ciclo contiene un impulso di `Prepara`, una pausa, un impulso di `Avanza` e una seconda pausa. Non sovrapporre gli impulsi. Per iniziare porta `Reset` a 1 per un ciclo intero, poi rilascialo con entrambe le fasi basse. Il reset riporta il PC a zero e il controllo in lettura. Non cancella la RAM o il banco.
 
 | Ciclo | Prepara | Avanza |

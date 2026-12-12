@@ -1,3 +1,4 @@
+import { CLOCK_PERIOD } from '../src/program/hardware.ts'
 import { board } from './circuits.mjs'
 
 const idle = { Prepara: 0, Avanza: 0 }
@@ -17,11 +18,11 @@ export function clockCases() {
   const ready = { settle: true, expect: idle }
   // Check every tick, including the inactive intervals between pulses.
   const run = length => Array.from({ length }, (_, i) => {
-    const t = i % 1030 + 1
-    const expect = { Prepara: +(t >= 7 && t < 136), Avanza: +(t >= 523 && t < 650) }
+    const t = i % CLOCK_PERIOD + 1
+    const expect = { Prepara: +(t >= 7 && t < 40), Avanza: +(t >= 139 && t < 170) }
     return i ? { ticks: 1, expect } : { set: { Abilita: 1 }, ticks: 1, expect }
   })
-  return [{ steps: [ready, ...run(2100), stop, ready, ...run(560), stop, ready, ...run(150), stop, ready] }]
+  return [{ steps: [ready, ...run(2 * CLOCK_PERIOD + 16), stop, ready, ...run(146), stop, ready, ...run(80), stop, ready] }]
 }
 
 let stage = 'AND'
@@ -36,8 +37,8 @@ for (const ticks of [8,32,128,512]) {
 }
 board('CLOCK 2 fasi','Abilita','Prepara Avanza', ({ gate, label }) => {
   const phase = gate('AND','feedback','Abilita')
-  label('feedback',gate('NOT',gate(stage,phase,'Abilita')))
-  const delayed = gate('RITARDO 128 tick',phase,'Abilita')
+  label('feedback',gate('NOT',gate('RITARDO 128 tick',phase,'Abilita')))
+  const delayed = gate('RITARDO 32 tick',phase,'Abilita')
   const pulse = (a,b) => gate('AND',gate('AND',a,gate('NOT',b)),'Abilita')
   return [pulse(phase,delayed),pulse(delayed,phase)]
 })

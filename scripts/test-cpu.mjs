@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { Simulator } from '../src/simulator.ts'
 import { readBus } from '../src/bus.ts'
 import { endpointKey } from '../src/world.ts'
+import { CLOCK_PERIOD } from '../src/program/hardware.ts'
 import { assemble } from './cpu.mjs'
 
 const full = process.argv.includes('--full')
@@ -34,7 +35,7 @@ function run(name, program, input, expected, fault = false) {
   // Reset with one full pair of pulses before programming, even after a cold start.
   settle({ Reset: 1 })
   set({ Abilita: 1 })
-  sim.advance(850)
+  sim.advance(CLOCK_PERIOD)
   settle({ Abilita: 0, Programma: 1 })
   assert.equal(word('pc.Q', 16), 0)
   program.forEach((value, i) => {
@@ -47,21 +48,21 @@ function run(name, program, input, expected, fault = false) {
 
   const output = []
   let consumed = 0, sent = 0, count = 0
-  function cycle(ticks = 1030) {
+  function cycle() {
     // Count edges rather than polling the final levels. Narrow duplicate strobes must fail.
     const edge = (net, value) => {
       if (!value) return
       if (net === nets['io.ConfermaIN'][0]) consumed++
       if (net === nets['io.ConfermaOUT'][0]) sent++
     }
-    for (let i = 0; i < ticks; i++) sim.step('auto', edge)
+    for (let i = 0; i < CLOCK_PERIOD; i++) sim.step('auto', edge)
     assert.equal(read('clock.Prepara') | read('clock.Avanza'), 0)
   }
   set({ Abilita: 1 })
   // Sample during the low interval after Avanza. Keep the oscillator running throughout.
   const limit = 100 + 4 * (input?.length ?? 0)
   for (; count < limit; count++) {
-    cycle(count ? 1030 : 850)
+    cycle()
     const address = word('pc.Q', 16)
     if (address < 16) {
       assert.equal(read('cu.Esecuzione'), 1)
@@ -129,6 +130,11 @@ run('RAM', [
   load(1, full ? 2047 : 7), load(2, full ? 2048 : 8), load(3, 0xcafe), ins('STORE', 0, 1, 3),
   ins('NOT', 3, 3), ins('STORE', 0, 2, 3), ins('LOAD', 4, 1), ins('LOAD', 5, 2), out(4), out(5), halt
 ], null, [0xcafe, ~0xcafe])
+run('Riporto e prestito su 32 bit', [
+  load(0, 0), ins('NOT', 1, 0), load(2, 1),
+  ins('ADD', 3, 1, 2), jump('JNZ', 11), jump('JLTU', 11), out(3),
+  ins('SUB', 4, 0, 2), jump('JLTU', 10), halt, out(4), halt
+], null, [0, -1])
 run('Salti e confronti', [
   ins('LUI', 0, 0, 0, 0x8000), load(1, 1), ins('CMP', 0, 0, 1), jump('JLT', 5), halt,
   ins('CMP', 0, 1, 0), jump('JLTU', 8), halt, ins('CMP', 0, 1, 1), jump('JZ', 11), halt,
