@@ -2,6 +2,10 @@
 
 Laboratorio di logica digitale in prima persona. Collega leve, NAND e lampade, prova il circuito e salvalo come chip. Un chip può contenere altri chip.
 
+![Vista dall’alto della CPU a 32 bit con i collegamenti attivi tra registri, ALU e memoria](docs/cpu-32-bit.png)
+
+*La CPU a 32 bit ha appena calcolato 7 + 5. Per provarla, [accedi al laboratorio](https://redstone.edia-company.com/), cerca **CPU 32 bit** nella libreria pubblica e scegli **Visita**.*
+
 Accedi o registrati con username e password. Dalla home puoi creare, aprire ed eliminare i tuoi mondi. Ogni mondo ha un solo posto in modalità modifica, riservato al proprietario. I circuiti, lo stato della simulazione e i chip sono salvati in SQLite. L’inventario dei chip è condiviso tra i mondi del tuo account. La libreria in home raccoglie i chip pubblicati e permette di aggiungerli al proprio inventario con le dipendenze necessarie. Con **Visita** puoi esplorare in sola lettura l’ultimo salvataggio del mondo dove l’autore ha creato il chip, anche mentre ci sta giocando. Punta una leva e premi **Q** per provare il circuito. La simulazione gira nel tuo browser al tick rate del mondo, anche se l’autore lo ha lasciato in pausa. Ricaricando la pagina o rientrando in visita riparti dal salvataggio dell’autore.
 
 L’autore può ritirare un chip con **Ritira** nella libreria o dalla chat. Il ritiro chiude l’accesso a nuove visite e importazioni tramite quel chip. Le copie già importate restano utilizzabili. Eliminare un mondo conserva i chip e le loro pubblicazioni. In inventario, fai clic destro sul chip o selezionalo con Tab e premi Canc per eliminarlo. La conferma libera gli slot e ritira l’eventuale pubblicazione. Le istanze già posate e i circuiti che lo contengono continuano a funzionare. Puoi importare di nuovo un chip ancora pubblico.
