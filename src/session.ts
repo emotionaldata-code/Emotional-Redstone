@@ -1,5 +1,6 @@
 import { loadExample, type Example } from './examples'
-import { Lab, Library } from './lab'
+import { Lab, Library, type Edit } from './lab'
+import type { Simulation } from './simulator'
 import type { Attachment, ChipInfo, Layout, Placement, Vec } from './world'
 
 export type Action =
@@ -31,6 +32,8 @@ export type Update = Snapshot | (Header & (
 
 type World = { id: number; lab: Lab; running: boolean; rate: number }
 export const MAX_RATE = 1000
+
+export type Checkpoint = { circuit: Edit; simulation: Simulation; running: boolean; rate: number }
 
 export class Session {
   private library = new Library()

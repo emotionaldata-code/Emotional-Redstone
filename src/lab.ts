@@ -11,11 +11,12 @@ import { WireRoutes } from './routing'
 export class Library {
   readonly chips = new Map<string, Chip>()
   readonly schemas = new Map<string, ChipSchema>()
+  readonly hidden = new Set<string>()
 
-  create(name: string, layout: Layout): Chip {
+  create(name: string, layout: Layout, listed = true): Chip {
     const label = name.trim()
     if (!label || label.length > MAX_NAME_LENGTH) throw Error(`Usa un nome da 1 a ${MAX_NAME_LENGTH} caratteri.`)
-    if ([...this.chips.values()].some(chip => chip.name.toLowerCase() === label.toLowerCase()))
+    if (listed && [...this.chips.values()].some(chip => !this.hidden.has(chip.id) && chip.name.toLowerCase() === label.toLowerCase()))
       throw Error('Esiste già un chip con questo nome.')
     const inputOrder: string[] = []
     const outputOrder: string[] = []
@@ -32,11 +33,12 @@ export class Library {
     const schema = compileChip(chip, this.chips, this.schemas)
     this.chips.set(chip.id, chip)
     this.schemas.set(chip.id, schema)
+    if (!listed) this.hidden.add(chip.id)
     return chip
   }
 
-  list(): ChipInfo[] {
-    return [...this.chips.values()].map(({ id, name, inputs, outputs, inputNames, outputNames }) =>
+  list(include = (chip: Chip) => !this.hidden.has(chip.id)): ChipInfo[] {
+    return [...this.chips.values()].filter(include).map(({ id, name, inputs, outputs, inputNames, outputNames }) =>
       ({ id, name, inputs, outputs, inputNames, outputNames }))
   }
 }

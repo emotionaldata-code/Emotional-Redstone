@@ -1,0 +1,1 @@
+ALTER TABLE `chips` ADD `worldId` text REFERENCES worlds(id);
