@@ -2,11 +2,13 @@ import '@fontsource/barlow/latin-500.css'
 import '@fontsource/barlow/latin-600.css'
 import './style.css'
 import { iconFor } from './assets'
-import { Editor, type Item, type Pose } from './editor'
-import type { Example } from './examples'
-import type { Action, Command, Update } from './session'
+import { Editor, type Item } from './editor'
+import { currentVisit, lobby, saveVisit, type WorldConnection, type WorldEntry } from './lobby'
+import { unpackUpdate, type WorldAction, type WorldCommand, type WorldUpdate } from './protocol'
+import { MAX_RATE } from './session'
 import { markup, names, probeIcon } from './ui'
-import { localPins, turn, type Vec } from './world'
+import { startVisit } from './visit'
+import { localPins, MAX_NAME_LENGTH, turn, type Vec } from './world'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 $('app').innerHTML = markup
@@ -18,51 +20,177 @@ const inventoryBar = $('inventory-bar')
 const hotbar = $('hotbar')
 const form = $<HTMLFormElement>('chip-form')
 const nameField = $<HTMLInputElement>('chip-name')
+const chipSubmit = form.querySelector<HTMLButtonElement>('[type=submit]')!
+const chatForm = $<HTMLFormElement>('chat-form')
+const chatField = $<HTMLInputElement>('chat-input')
+const chatLog = $('chat-log')
 const portForm = $<HTMLFormElement>('port-form')
 const portField = $<HTMLInputElement>('port-name')
-const rateField = $<HTMLInputElement>('rate')
+const commands = [
+  ['/help', 'Elenca i comandi'],
+  ['/set-tick [intero]', `Imposta i tick/s da 1 a ${MAX_RATE}`],
+  ['/create-chip', 'Seleziona un volume e salvalo come chip'],
+  ['/pause', 'Ferma il tick automatico'],
+  ['/step', 'Avanza di un tick e resta in pausa'],
+  ['/continue', 'Riprende il tick automatico'],
+  ['/publish-chip [nome]', 'Pubblica un tuo chip e rendi visitabile il mondo di origine'],
+  ['/unpublish-chip [nome]', 'Ritira un tuo chip dalla libreria'],
+  ['/home', 'Torna alla lista dei mondi']
+]
 
 let editor: Editor | undefined
 try {
   editor = new Editor(canvas)
-} catch {
-  enter.textContent = 'WebGL2 richiesto'
-  start.querySelector('p')!.textContent = 'Attiva l’accelerazione grafica nel browser e ricarica.'
-}
-if (editor) run(editor)
+} catch {}
+const enterWorld = editor && run(editor, message => { void showHome(message) })
+const showHome = lobby(entry => enterWorld?.(entry), !!editor)
 
-function run(view: Editor) {
-  const worker = new Worker(new URL('./session.worker.ts', import.meta.url), { type: 'module' })
-  const slots: (Item | undefined)[] = ['wire', 'lever', 'lamp', 'nand', 'probe', undefined, undefined, undefined]
+function run(view: Editor, onHome: (message?: string) => void) {
+  let room: WorldConnection | undefined
+  let worldId: string | undefined
+  let preview: ReturnType<typeof startVisit> | undefined
+  let visitChipId: number | undefined
+  const allowedCommands = () => visitChipId ? commands.filter(([cmd]) => cmd === '/help' || cmd === '/home') : commands
+  const defaultSlots: (Item | undefined)[] = ['wire', 'lever', 'lamp', 'nand', 'probe', undefined, undefined, undefined]
+  let slots = [...defaultSlots]
   let selected = 1
   let assign = 1
   view.item = 'lever'
-  let mode: 'start' | 'play' | 'menu' | 'items' | 'chip' | 'port' = 'start'
+  let mode: 'home' | 'start' | 'play' | 'chat' | 'menu' | 'items' | 'chip' | 'port' = 'home'
   let portId: string | undefined
-  let world = 0
+  let completion: { choices: string[]; index: number } | undefined
   let request = 0
-  let transition: number | undefined
-  let saved: Pose | undefined
   let hasEntered = false
+  let chatTimer = 0
+  let chatNotice = false
   let feedbackTimer = 0
   let feedbackPoint: Vec | undefined
-  const responses = new Map<number, { pos?: Vec; circuit?: boolean }>()
+  const responses = new Map<number, { pos?: Vec; circuit?: boolean; chat?: string; chip?: boolean }>()
 
   const name = (item: Item) => item in names ? names[item as keyof typeof names] : view.catalogue.get(item)?.name ?? item
   const label = (item: Item | undefined) => item ? name(item) : 'Vuoto'
   const icon = (item: Item) => item === 'probe' ? probeIcon : iconFor(item.startsWith('chip-') ? 'chip' : item)
-  const active = () => mode === 'play' && view.locked && !transition
+  const active = () => mode === 'play' && view.locked
 
   function setText(element: HTMLElement, value: string) {
     if (element.textContent !== value) element.textContent = value
   }
 
-  function send(action: Action, response: { pos?: Vec; circuit?: boolean } = {}) {
-    if (!world || transition) return
+  function send(action: WorldAction, response: { pos?: Vec; circuit?: boolean; chat?: string; chip?: boolean } = {}) {
+    if (!room || !view.state) return
     const id = ++request
     responses.set(id, response)
-    if (action.type === 'project' || action.type === 'save' || action.type === 'discard') transition = id
-    worker.postMessage({ world, request: id, action } satisfies Command)
+    room.send('command', { request: id, action } satisfies WorldCommand)
+  }
+
+  function renderChat() {
+    $('chat').hidden = mode !== 'chat' && !(mode === 'play' && chatNotice)
+    chatForm.hidden = mode !== 'chat'
+    setText($('escape-hint'), mode === 'chat' ? 'Chiudi chat' : 'Menu')
+    if (mode === 'chat') chatLog.scrollTop = chatLog.scrollHeight
+  }
+
+  function message(text: string, kind: 'command' | 'error' | 'reply' = 'reply') {
+    const line = document.createElement('p')
+    line.className = kind
+    line.textContent = text
+    chatLog.append(line)
+    while (chatLog.childElementCount > 40) chatLog.firstElementChild!.remove()
+    chatNotice = true
+    renderChat()
+    chatLog.scrollTop = chatLog.scrollHeight
+    clearTimeout(chatTimer)
+    chatTimer = window.setTimeout(() => { chatNotice = false; renderChat() }, 6000)
+  }
+
+  function openChat(prefix: string) {
+    completion = undefined
+    mode = 'chat'
+    view.clearInput()
+    document.exitPointerLock()
+    view.invalidate()
+    chatField.value = prefix
+    renderChat()
+    renderState()
+    chatField.focus()
+  }
+
+  chatForm.onsubmit = e => {
+    e.preventDefault()
+    const input = chatField.value.trim()
+    if (mode !== 'chat' || !input) return
+    const [command] = input.split(/\s+/, 1)
+    const args = input.slice(command.length).trim()
+    completion = undefined
+    chatField.value = ''
+    message(input, 'command')
+    function error(text: string) {
+      message(text, 'error')
+      chatField.value = input
+      chatField.select()
+    }
+    if (visitChipId && !allowedCommands().some(([cmd]) => cmd === command)) {
+      error('Mondo in sola visita. Usa /home per uscire.')
+      return
+    }
+    if (args && ['/help', '/create-chip', '/pause', '/step', '/continue', '/home'].includes(command)) {
+      error('Uso: ' + command)
+      return
+    }
+    switch (command) {
+      case '/help':
+        message(allowedCommands().map(([syntax, description]) => syntax + ' · ' + description).join('\n'))
+        return
+      case '/set-tick': {
+        const rate = Number(args)
+        if (!/^\d+$/.test(args) || rate < 1 || rate > MAX_RATE) {
+          error(`Uso: /set-tick [intero da 1 a ${MAX_RATE}]`)
+          return
+        }
+        send({ type: 'rate', rate }, { chat: 'Velocità impostata a ' + rate + ' tick/s.' })
+        break
+      }
+      case '/create-chip':
+        view.draft = view.pinned = undefined
+        view.chipSelection = {}
+        view.free = false
+        message('Clic sinistro per selezionare il volume, clic destro per confermare. Esc per annullare.')
+        break
+      case '/pause': send({ type: 'pause' }, { chat: 'Simulazione in pausa.' }); break
+      case '/step': send({ type: 'step' }, { chat: 'Avanzato di un tick.' }); break
+      case '/continue': send({ type: 'continue' }, { chat: 'Simulazione ripresa.' }); break
+      case '/publish-chip':
+      case '/unpublish-chip':
+        if (!args || args.length > MAX_NAME_LENGTH) { error('Uso: ' + command + ' [nome]'); return }
+        send({ type: command === '/publish-chip' ? 'publish-chip' : 'unpublish-chip', name: args },
+          { chat: command === '/publish-chip' ? 'Chip pubblicato nella libreria.' : 'Chip ritirato dalla libreria.' })
+        break
+      case '/home':
+        void leaveWorld()
+        return
+      default:
+        error('Comando sconosciuto. Usa /help.')
+        return
+    }
+    play()
+  }
+
+  chatField.addEventListener('input', () => { completion = undefined })
+
+  function complete(backward: boolean) {
+    if (!completion) {
+      const input = chatField.value.trimStart()
+      const prefix = ['/publish-chip ', '/unpublish-chip '].find(prefix => input.startsWith(prefix))
+      const choices = prefix && !visitChipId
+        ? (view.state?.catalogue ?? []).map(chip => prefix + chip.name)
+        : allowedCommands().map(([syntax]) => syntax.split(' ')[0] + (syntax.includes(' ') ? ' ' : ''))
+      completion = { choices: choices.filter(choice => choice.toLowerCase().startsWith(input.toLowerCase())), index: -1 }
+    }
+    const { choices, index } = completion
+    if (!choices.length) return
+    completion.index = (index < 0 && backward ? choices.length - 1
+      : (index + (backward ? -1 : 1) + choices.length) % choices.length)
+    chatField.value = choices[completion.index]
   }
 
   function announce(message: string, point?: Vec) {
@@ -133,7 +261,7 @@ function run(view: Editor) {
   }
 
   function renderCatalogue() {
-    const list: Item[] = ['wire', 'lever', 'lamp', 'nand', 'probe', ...[...view.catalogue.values()].map(chip => chip.id)]
+    const list: Item[] = ['wire', 'lever', 'lamp', 'nand', 'probe', ...(view.state?.catalogue ?? []).map(chip => chip.id)]
     $('catalogue').replaceChildren(...list.map(item => {
       const button = document.createElement('button')
       button.type = 'button'
@@ -157,43 +285,58 @@ function run(view: Editor) {
     }))
   }
 
+  function deleteInventoryItem(event: Event) {
+    if (mode !== 'items' || !(event.target instanceof Element)) return
+    const button = event.target.closest<HTMLButtonElement>('button[data-item]')
+    if (!button) return
+    event.preventDefault()
+    const chip = view.catalogue.get(button.dataset.item ?? '')
+    if (chip && window.confirm(`Eliminare «${chip.name}» dal tuo inventario e ritirare l’eventuale pubblicazione? I pezzi già posati continueranno a funzionare.`)) {
+      send({ type: 'delete-chip', key: chip.id })
+    }
+  }
+
+  $('items').addEventListener('contextmenu', deleteInventoryItem)
+  $('items').addEventListener('keydown', event => {
+    if (event.key === 'Delete') deleteInventoryItem(event)
+  })
+
   function renderState() {
     const state = view.state
     if (!state) return
-    const { project, tick, running, layout } = state
-    document.documentElement.dataset.world = String(state.world)
+    const { tick, rate, running, layout } = state
     document.documentElement.dataset.tick = String(tick)
+    document.documentElement.dataset.rate = String(rate)
     document.documentElement.dataset.blocks = String(layout.blocks.size)
     document.documentElement.dataset.wires = String(layout.wires.size)
     document.documentElement.dataset.library = String(state.catalogue.length)
-    $('paused').hidden = running
-    setText($('run'), running ? 'Pausa' : 'Esegui')
-    $('project').hidden = project
-    $('create').hidden = $('discard').hidden = !project
-    $('examples').hidden = layout.blocks.size > 0
-    if (mode === 'chip') {
-      const blocks = [...layout.blocks.values()]
-      const inputs = blocks.filter(b => b.kind === 'lever').length
-      const outputs = blocks.filter(b => b.kind === 'lamp').length
-      setText($('chip-ports'), inputs + ' ingressi dalle leve · ' + outputs + ' uscite dalle lampade')
-    }
+    $('simulation').hidden = mode !== 'play' && mode !== 'chat'
+    $('paused').hidden = running || !!visitChipId
+    $('tick-rate').hidden = !!visitChipId
+    setText($('tick-rate'), rate + ' tick/s')
   }
 
   function renderAim() {
     positionFeedback()
     const aim = view.aim
-    const probe = view.probe()
+    const selecting = view.chipSelection
+    const probe = selecting ? undefined : view.probe()
     const activeItem = slots[selected]
     $('flight').hidden = !view.pose.flying
     $('probe').hidden = !probe || mode !== 'play'
     if (probe) {
       setText($('probe-bit'), String(probe.bit))
-      setText($('probe-detail'), 'Tick ' + probe.tick + ' · ' + probe.driver + ' → ' + probe.readers +
+      setText($('probe-detail'), probe.driver + ' → ' + probe.readers +
         ' ingressi · ' + probe.branches + ' tratti' + (view.pinned ? ' · Fissata' : ''))
     }
     let text = ''
-    setText($('e-action'), mode === 'play' && aimedPort() ? 'Rinomina porta' : 'Inventario')
-    if (mode === 'play') {
+    if (mode === 'play' && selecting) {
+      const bounds = view.chipRegion()
+      const dimensions = bounds?.[0].map((value, i) => bounds[1][i] - value + 1).join(' × ')
+      text = selecting.first
+        ? `${dimensions} · Clic sinistro per fissare, destro per confermare · Esc per annullare`
+        : 'Clic sinistro per fissare il primo angolo · Esc per annullare'
+    } else if (mode === 'play') {
       const target = aim?.contact?.end
       const possible = (aim?.candidates ?? 0) > 1
         ? ' · C  Filo ' + (aim!.candidate + 1) + '/' + aim!.candidates : ''
@@ -205,10 +348,10 @@ function run(view: Editor) {
       } else if (target) text = 'Giunzione'
       else if (aim?.wire) text = 'Filo · ' + view.state?.values[aim.wire.net]
       else if (aim?.cell?.block.kind === 'lever') {
-        text = (aim.cell.block.name ? aim.cell.block.name + ' · ' : '') + 'Q  Aziona leva'
+        text = (aim.cell.block.name ?? 'Leva') + ' · Q Aziona' + (visitChipId ? '' : ' · E Rinomina')
       } else if (aim?.cell?.block.kind === 'lamp' && view.state) {
         const block = aim.cell.block
-        text = (block.name ?? 'Lampada') + ' · ' + view.state.values[view.state.contacts.get(block.id + ':A')!]
+        text = (block.name ?? 'Lampada') + ' · ' + view.state.values[view.state.contacts.get(block.id + ':A')!] + (visitChipId ? '' : ' · E Rinomina')
       } else if (aim?.cell?.block.kind.startsWith('chip-')) text = name(aim.cell.block.kind)
       if (!text) {
         if (activeItem === 'wire') text = view.draft ? 'Clic  Fissa curva o collega · X  Annulla' : 'Clic su un pin per iniziare un filo'
@@ -224,13 +367,12 @@ function run(view: Editor) {
   }
 
   function aimedPort() {
-    if (!view.state?.project) return
     const end = view.aim?.contact?.end
-    const block = end?.type === 'pin' ? view.state.layout.blocks.get(end.block) : view.aim?.cell?.block
+    const block = end?.type === 'pin' ? view.state?.layout.blocks.get(end.block) : view.aim?.cell?.block
     if (block?.kind === 'lever' || block?.kind === 'lamp') return block
   }
 
-  function open(next: 'menu' | 'items' | 'chip' | 'port', portTitle = '') {
+  function open(next: 'menu' | 'items' | 'chip' | 'port', title?: string) {
     mode = next
     view.clearInput()
     view.invalidate()
@@ -241,57 +383,58 @@ function run(view: Editor) {
     $('items').hidden = next !== 'items'
     form.hidden = next !== 'chip'
     portForm.hidden = next !== 'port'
-    setText($('dialog-title'), next === 'menu' ? 'Menu di gioco' : next === 'items' ? 'Inventario' :
-      next === 'chip' ? 'Crea chip' : portTitle)
+    setText($('dialog-title'), title ?? (next === 'menu' ? 'Menu di gioco' : next === 'items' ? 'Inventario' : 'Nome del chip'))
     if (next === 'items') {
+      room?.send('sync')
       assign = selected
       renderCatalogue()
       renderSlots()
     }
-    if (next === 'menu' && view.state) rateField.value = String(view.state.rate)
     renderState()
+    renderChat()
     if (!dialog.open) dialog.showModal()
     if (next === 'chip') nameField.focus()
     if (next === 'port') { portField.focus(); portField.select() }
   }
 
   function play() {
-    if (transition || !world) return
+    if (!view.state || chipSubmit.disabled) return
     mode = 'play'
     dialog.close()
     start.hidden = true
+    renderState()
+    renderChat()
+    view.invalidate()
+    if (view.locked) return
     try {
       const result = canvas.requestPointerLock()
       result?.catch(() => open('menu'))
     } catch { open('menu') }
   }
 
-  worker.addEventListener('message', (event: MessageEvent<Update>) => {
-    const update = event.data
+  function receive(payload: WorldUpdate) {
+    const update = unpackUpdate(payload)
     const id = update.request
-    const switching = transition !== undefined && id === transition
-    if (world && update.world !== world && !(switching && update.type === 'snapshot')) return
     const response = id === undefined ? undefined : responses.get(id)
     if (id !== undefined) responses.delete(id)
-    if (switching) transition = undefined
+    if (response?.chip) chipSubmit.disabled = false
     if (update.type === 'error') {
-      announce(update.message, response?.pos)
+      if (response?.chat) message(update.message, 'error')
+      else announce(update.message, response?.pos)
       view.invalidate()
       return
     }
     if (update.type === 'snapshot') {
-      const switched = update.world !== world
-      if (switched) {
-        responses.clear()
-        if (update.project) saved = structuredClone(view.pose)
-        world = update.world
+      view.setState(update)
+      const removed = (item: Item | undefined) => item && !(item in names) && !update.catalogue.some(chip => chip.id === item)
+      if (slots.some(removed)) {
+        slots = slots.map(item => removed(item) ? undefined : item)
+        switchSlot(selected)
       }
-      view.setState(update, switched)
-      if (switched) view.restore(update.project ? view.spawn() : saved ?? view.spawn())
-      if (switching) {
-        open('menu')
-        if (update.project) setText($('dialog-title'), 'Progetto chip')
-        else if (update.catalogue.length) setText($('dialog-title'), 'Laboratorio')
+      if (response?.chip) {
+        view.chipSelection = undefined
+        message('Chip aggiunto all’inventario.')
+        play()
       }
       if (response?.circuit) view.draft = undefined
       if (mode === 'items') renderCatalogue()
@@ -300,54 +443,63 @@ function run(view: Editor) {
       Object.assign(view.state, { tick: update.tick, running: update.running, rate: update.rate })
       view.apply(update.values, update.lever)
     }
+    if (response?.chat) message(response.chat)
     renderState()
-  })
-  worker.addEventListener('error', () => {
-    enter.disabled = true
-    enter.textContent = 'Simulatore non disponibile'
-    if (dialog.open) announce('Il simulatore si è interrotto. Ricarica il laboratorio.')
-  })
+  }
+
+  async function leaveWorld(lost = false) {
+    const connection = room
+    if (!worldId) return
+    saveVisit(null)
+    view.onFrame = preview = undefined
+    visitChipId = undefined
+    worldId = undefined
+    room = undefined
+    mode = 'home'
+    document.exitPointerLock()
+    dialog.close()
+    start.hidden = $('hud').hidden = true
+    view.clearInput()
+    view.state = undefined
+    view.chipSelection = view.draft = view.pinned = undefined
+    responses.clear()
+    chatLog.replaceChildren()
+    chatNotice = hasEntered = false
+    chipSubmit.disabled = false
+    $('feedback').hidden = true
+    if (!lost) await connection?.leave()
+    onHome(lost ? 'Connessione interrotta. Riapri il mondo dalla lista.' : undefined)
+  }
 
   enter.onclick = play
+  $('start-back').onclick = $('menu-home').onclick = () => { void leaveWorld() }
   $('resume').onclick = play
   $('inventory-done').onclick = play
-  $('cancel-port').onclick = play
   $('inventory').onclick = () => open('items')
-  $('close').onclick = () => mode === 'chip' ? open('menu') : play()
-  $('back').onclick = () => open('menu')
-  $('project').onclick = () => send({ type: 'project' })
-  $('create').onclick = () => {
-    nameField.value = ''
-    open('chip')
-  }
-  $('discard').onclick = () => send({ type: 'discard' })
-  $('run').onclick = () => send({ type: 'run' })
-  $('step').onclick = () => send({ type: 'step' })
-  rateField.onchange = () => {
-    if (rateField.reportValidity()) send({ type: 'rate', rate: rateField.valueAsNumber })
-  }
-  rateField.onkeydown = e => {
-    if (e.key !== 'Enter') return
-    e.preventDefault()
-    if (rateField.reportValidity()) rateField.blur()
-  }
+  $('close').onclick = play
+  $('back').onclick = play
   form.onsubmit = e => {
     e.preventDefault()
-    send({ type: 'save', name: nameField.value })
+    const region = view.chipRegion()
+    if (!region || chipSubmit.disabled) return
+    $('menu-error').hidden = true
+    chipSubmit.disabled = true
+    send({ type: 'create-chip', region, name: nameField.value }, { chip: true })
   }
+
   portForm.onsubmit = e => {
     e.preventDefault()
     if (portId) send({ type: 'rename-port', id: portId, name: portField.value })
     play()
   }
-  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-example]')) {
-    button.onclick = () => send({ type: 'example', example: button.dataset.example as Example })
-  }
 
   dialog.addEventListener('cancel', e => {
     e.preventDefault()
-    if (transition) return
-    if (mode === 'items' || mode === 'chip' || mode === 'port') open('menu')
+    if (chipSubmit.disabled) return
+    if (mode === 'chip' && view.chipSelection) {
+      view.chipSelection = undefined
+      play()
+    } else if (mode === 'items' || mode === 'port') open('menu')
   })
   document.addEventListener('pointerlockchange', () => {
     view.clearInput()
@@ -357,7 +509,10 @@ function run(view: Editor) {
       document.body.classList.add('locked')
     } else {
       document.body.classList.remove('locked')
-      if (mode === 'play' && hasEntered) open('menu')
+      if (mode === 'play' && hasEntered) {
+        view.chipSelection = undefined
+        open('menu')
+      }
     }
   })
   document.addEventListener('pointerlockerror', () => {
@@ -375,15 +530,33 @@ function run(view: Editor) {
   canvas.addEventListener('wheel', e => {
     if (!active()) return
     e.preventDefault()
-    if (e.deltaY) switchSlot(selected + Math.sign(e.deltaY))
+    if (!visitChipId && e.deltaY) switchSlot(selected + Math.sign(e.deltaY))
   }, { passive: false })
 
   window.addEventListener('keydown', e => {
     const code = e.code
-    if (code === 'KeyE' && !e.repeat && mode !== 'chip' && mode !== 'port' && !transition) {
+    if (mode === 'chat') {
+      if (code === 'Tab') {
+        e.preventDefault()
+        complete(e.shiftKey)
+      }
+      if (code === 'Escape') {
+        e.preventDefault()
+        chatNotice = false
+        play()
+      }
+      return
+    }
+    if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey &&
+      (code === 'KeyT' || e.key === '/') && active()) {
+      e.preventDefault()
+      openChat(e.key === '/' ? '/' : '')
+      return
+    }
+    if (!visitChipId && code === 'KeyE' && !e.repeat && (mode === 'items' || mode === 'menu' || active())) {
       e.preventDefault()
       if (mode === 'items') { play(); return }
-      if (active()) {
+      if (active() && !view.chipSelection) {
         view.refresh()
         const block = aimedPort()
         if (block) {
@@ -409,18 +582,21 @@ function run(view: Editor) {
       if (!e.repeat && code === 'Space') view.requestJump(e.timeStamp)
       return
     }
+    if (visitChipId && code !== 'Escape' && code !== 'KeyQ') return
     if (e.repeat && code !== 'PageUp' && code !== 'PageDown') return
     if (/^Digit[1-8]$/.test(code)) {
       switchSlot(Number(code.at(-1)) - 1)
       return
     }
-    const aim = code === 'KeyQ' || code === 'KeyT' ? view.refresh() : view.aim
+    const aim = code === 'KeyQ' || code === 'KeyF' ? view.refresh() : view.aim
     switch (code) {
-      case 'Escape': e.preventDefault(); open('menu'); break
-      case 'KeyP': send({ type: 'run' }); break
-      case 'KeyO': send({ type: 'step' }); break
+      case 'Escape':
+        e.preventDefault()
+        if (view.chipSelection) { view.chipSelection = undefined; chatNotice = false; renderChat() }
+        else open('menu')
+        break
       case 'KeyR': view.rotation = turn(view.rotation + 1); break
-      case 'KeyT':
+      case 'KeyF':
         if (aim?.cell) {
           const block = aim.cell.block
           if (!view.valid({ ...block, rotation: turn(block.rotation + 1) }, block.id))
@@ -428,21 +604,27 @@ function run(view: Editor) {
           else send({ type: 'rotate', id: block.id }, { pos: aim.point })
         }
         break
-      case 'KeyQ':
-        if (aim?.cell?.block.kind === 'lever') send({ type: 'toggle', id: aim.cell.block.id }, { pos: aim.point })
-        else announce('Punta una leva.', aim?.point)
+      case 'KeyQ': {
+        const block = aimedPort()
+        if (block?.kind !== 'lever') announce('Punta una leva.', aim?.point)
+        else if (preview) preview.toggle(block.id)
+        else send({ type: 'toggle', id: block.id }, { pos: aim?.point })
         break
+      }
       case 'KeyC': view.cycle(); break
-      case 'KeyX': view.draft = view.pinned = undefined; break
+      case 'KeyX':
+        if (view.chipSelection) view.chipSelection = undefined
+        else view.draft = view.pinned = undefined
+        break
       case 'KeyG':
-        if (view.item === 'wire') return
+        if (view.item === 'wire' && !view.chipSelection) return
         view.free = !view.free
         if (view.free) view.layer = Math.max(0, Math.round(view.pose.foot[1]))
         break
       case 'PageUp':
       case 'PageDown': {
         e.preventDefault()
-        if (view.item === 'wire') return
+        if (view.item === 'wire' && !view.chipSelection) return
         view.free = true
         const delta = code === 'PageUp' ? 1 : -1
         view.layer = Math.max(0, view.layer + delta)
@@ -456,11 +638,38 @@ function run(view: Editor) {
   canvas.addEventListener('contextmenu', e => e.preventDefault())
   canvas.addEventListener('mousedown', e => {
     if (!active()) {
-      if (mode === 'start' && e.button === 0) play()
+      if ((mode === 'start' || mode === 'chat') && e.button === 0) play()
       return
     }
+    if (visitChipId) return
     const aim = view.refresh()
     if (!aim) return
+    const selection = view.chipSelection
+    if (selection) {
+      const corner = view.corner(aim)
+      if (e.button === 0 && corner) {
+        if (selection.first) selection.last = corner
+        else selection.first = corner
+        view.invalidate()
+      }
+      if (e.button === 2 && selection.first && (selection.last || corner)) {
+        selection.last ??= corner
+        const [min, max] = view.chipRegion()!
+        const included = [...view.state!.layout.blocks.values()].filter(({ pos }) =>
+          pos.every((value, i) => value >= min[i] && value <= max[i]))
+        if (!included.length) {
+          selection.last = undefined
+          announce('Includi almeno un componente nella selezione.')
+          return
+        }
+        const inputs = included.filter(block => block.kind === 'lever').length
+        const outputs = included.filter(block => block.kind === 'lamp').length
+        setText($('chip-ports'), `Ingressi dalle leve ${inputs} · Uscite dalle lampade ${outputs}`)
+        nameField.value = ''
+        open('chip')
+      }
+      return
+    }
     if (e.button === 2) {
       if (view.draft) {
         view.draft = undefined
@@ -501,5 +710,44 @@ function run(view: Editor) {
     }
   })
   view.onAim = renderAim
-  renderSlots()
+
+  window.addEventListener('pagehide', () => {
+    if (worldId) saveVisit({ worldId, chipId: visitChipId, pose: view.pose })
+  })
+
+  return (entry: WorldEntry) => {
+    const { world } = entry
+    const connection = 'room' in entry ? entry.room : undefined
+    visitChipId = 'chipId' in entry ? entry.chipId : undefined
+    const visit = currentVisit()
+    const restoring = visit?.worldId === world.id && visit.chipId === visitChipId
+    worldId = world.id
+    room = connection
+    mode = 'start'
+    slots = visitChipId ? [] : [...defaultSlots]
+    hotbar.hidden = $('inventory').hidden = $('inventory-hint').hidden = $('edit-controls').hidden = !!visitChipId
+    $('visit-label').hidden = !visitChipId
+    view.pose = (restoring && visit.pose) || view.spawn()
+    saveVisit({ worldId, chipId: visitChipId, pose: view.pose })
+    view.rotation = 0
+    view.free = false
+    view.syncCamera()
+    if (visitChipId) view.item = undefined
+    else switchSlot(1)
+    enter.disabled = true
+    setText(enter, restoring ? 'Riprendi' : visitChipId ? 'Inizia visita' : 'Entra nel mondo')
+    setText($('world-title'), world.name)
+    $('hud').hidden = start.hidden = false
+    renderChat()
+    if ('chipId' in entry) {
+      preview = startVisit(entry, view)
+      view.onFrame = preview.frame
+      enter.disabled = false
+      renderState()
+      return
+    }
+    entry.room.onMessage('update', payload => { if (room === connection) receive(payload) })
+    entry.room.onLeave(() => { if (room === connection) void leaveWorld(true) })
+    entry.room.send('sync')
+  }
 }

@@ -2,9 +2,9 @@ import { compile, compileChip, type ChipSchema } from './compiler'
 import { Simulator, type Simulation } from './simulator'
 import {
   cleanBends, closestPoint, emptyLayout, endpointKey, endpointPosition, key, lengthSquared,
-  localPins, MAX_NAME_LENGTH, occupancy, turn,
+  footprint, localPins, MAX_NAME_LENGTH, occupancy, regionBounds, turn,
   type Attachment, type Block, type Chip, type ChipInfo, type Endpoint, type Layout,
-  type Vec, type Placement
+  type Vec, type Placement, type Region
 } from './world'
 import { WireRoutes } from './routing'
 
@@ -97,6 +97,34 @@ export class Lab {
 
   place(item: Placement): Block {
     return this.placeMany([item])[0]
+  }
+
+  capture(region: Region): Layout {
+    if (region.length !== 2 || region.some(pos => pos.length !== 3 || !pos.every(Number.isSafeInteger) || pos[1] < 0))
+      throw Error('Coordinate della selezione non valide.')
+    const [min, max] = regionBounds(region)
+    const contains = (pos: Vec) => pos.every((value, i) => value >= min[i] && value <= max[i])
+    const captured = emptyLayout()
+    for (const block of this.layout.blocks.values()) {
+      const cells = footprint(block, this.library.chips)
+      if (!cells.some(contains)) continue
+      if (!cells.every(contains)) throw Error('Includi tutte le celle dei chip nella selezione.')
+      captured.blocks.set(block.id, block)
+    }
+    if (!captured.blocks.size) throw Error('La selezione è vuota.')
+    const inside = (end: Endpoint) => {
+      if (end.type === 'pin') return captured.blocks.has(end.block)
+      const [x, y, z] = this.layout.junctions.get(end.id)!
+      return contains([Math.round(x), Math.floor(y), Math.round(z)])
+    }
+    for (const wire of this.layout.wires.values()) {
+      if (!inside(wire.from) || !inside(wire.to)) continue
+      captured.wires.set(wire.id, wire)
+      for (const end of [wire.from, wire.to]) {
+        if (end.type === 'junction') captured.junctions.set(end.id, this.layout.junctions.get(end.id)!)
+      }
+    }
+    return captured
   }
 
   rotate(id: string) {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Lab } from '../src/lab'
 import { WireRoutes } from '../src/routing'
-import { Session } from '../src/session'
+import { DEFAULT_RATE, MAX_RATE, Session, type Action } from '../src/session'
 import { pin, footprint, key, localPins, pinPosition, type Vec } from '../src/world'
 
 const at = (x: number, z = 0): Vec => [x, 0, z]
@@ -114,6 +114,7 @@ describe('Geometria e reti esplicite', () => {
     expect(lab.sim).toBe(sim)
     expect(lab.cells.get('1,0,0')?.id).toBe(b.id)
     expect(lab.cells.get('0,0,1')).toBeUndefined()
+    expect(() => lab.capture([at(1), at(1)])).toThrow('tutte le celle')
     expect([lab.signal(x, 'A'), lab.signal(y, 'A')]).toEqual([0, 1])
     lab.remove(lab.cells.get('1,0,0')!.id)
     expect(lab.layout.wires.size).toBe(0)
@@ -143,22 +144,57 @@ describe('Geometria e reti esplicite', () => {
 })
 
 describe('Sessione', () => {
-  it('sospende il banco, scarta aggiornamenti obsoleti e riprende gli eventi dal tick salvato', () => {
+  it('avanza a riposo alla frequenza richiesta e rispetta quella dei vecchi mondi', () => {
     const session = new Session()
-    session.command({ world: 1, request: 1, action: { type: 'example', example: 'nand' } })
-    const main = session.snapshot()
-    const lever = [...main.layout.blocks.values()].find(b => b.kind === 'lever')!
-    session.command({ world: 1, request: 2, action: { type: 'toggle', id: lever.id } })
-    const project = session.command({ world: 1, request: 3, action: { type: 'project' } })!
-    expect(project.world).toBe(2)
-    expect(session.snapshot().layout.blocks.size).toBe(0)
-    expect(session.frame(250)?.tick).toBe(2)
-    expect(session.command({ world: 1, request: 4, action: { type: 'step' } })).toBeUndefined()
-    const restored = session.command({ world: 2, request: 5, action: { type: 'discard' } })!
-    expect(restored).toMatchObject({ world: 1, tick: 0, running: true })
-    const update = session.command({ world: 1, request: 6, action: { type: 'step' } })!
-    expect(update).toMatchObject({ world: 1, tick: 1, running: false })
-    expect(session.snapshot().values[main.contacts.get(lever.id + ':Y')!]).toBe(1)
+    expect(session.frame(25)).toMatchObject({ tick: DEFAULT_RATE / 40 })
+    const saved = session.checkpoint()
+    saved.rate = 8
+    expect(new Session(undefined, saved).frame(125)).toMatchObject({ rate: 8, tick: saved.simulation.tick + 1 })
+    const rate = (rate: number) => session.command({ request: 1, action: { type: 'rate', rate } })
+    expect(rate(MAX_RATE)).toMatchObject({ rate: MAX_RATE })
+    expect(rate(MAX_RATE + 1)).toMatchObject({ type: 'error' })
+    expect(session.frame(250)).toMatchObject({ tick: saved.simulation.tick + MAX_RATE / 4 })
+  })
+
+  it('imposta la frequenza e controlla i tick con pausa, passo singolo e ripresa', () => {
+    const session = new Session()
+    let request = 0
+    const send = (action: Action) => session.command({ request: ++request, action })
+    expect(send({ type: 'rate', rate: 12.5 })).toMatchObject({ type: 'error', rate: DEFAULT_RATE })
+    expect(send({ type: 'rate', rate: 16 })).toMatchObject({ rate: 16 })
+    expect(send({ type: 'pause' })).toMatchObject({ tick: 0, running: false })
+    expect(send({ type: 'pause' })).toMatchObject({ tick: 0, running: false })
     expect(session.frame(250)).toBeUndefined()
+    expect(send({ type: 'step' })).toMatchObject({ tick: 1, running: false })
+    expect(send({ type: 'continue' })).toMatchObject({ tick: 1, running: true })
+    expect(send({ type: 'continue' })).toMatchObject({ tick: 1, running: true })
+    expect(session.frame(250)).toMatchObject({ tick: 5, running: true })
+  })
+
+  it('estrae solo componenti e collegamenti selezionati senza alterare il circuito sul banco', () => {
+    const lab = new Lab()
+    const [a, q, outside, extra] = lab.placeMany([
+      { kind: 'lever', pos: at(-2) }, { kind: 'lamp', pos: at(2) },
+      { kind: 'lamp', pos: at(2, 1) }, { kind: 'lamp', pos: [2, 1, 0] }
+    ])
+    lab.renamePort(a.id, 'Dato')
+    lab.renamePort(q.id, 'Risultato')
+    const trunk = lab.connect(pin(a, 'Y'), pin(q, 'A'))
+    const points = new WireRoutes(lab.layout, lab.library.chips).wire(lab.layout.wires.get(trunk)!)
+    const branch = lab.connect({ type: 'tap', wire: trunk, segment: 0, pos: midpoint(points[0], points[1]) }, pin(outside, 'A'))
+    lab.sim.toggle(a.id)
+    lab.sim.step()
+    const layout = lab.capture([at(2), at(-2)])
+    const chip = lab.library.create('Linea', layout)
+    expect([...layout.blocks.keys()]).toEqual([a.id, q.id])
+    expect(layout.junctions.size).toBe(1)
+    expect(layout.wires.size).toBe(2)
+    expect(layout.wires.has(branch)).toBe(false)
+    expect(chip.inputNames).toEqual(['Dato'])
+    expect(chip.outputNames).toEqual(['Risultato'])
+    expect(lab.layout.blocks.has(extra.id)).toBe(true)
+    expect(lab.signal(outside, 'A')).toBe(1)
+    expect(lab.sim.tick).toBe(1)
+    expect(() => lab.capture([at(10), at(11)])).toThrow('vuota')
   })
 })

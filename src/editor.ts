@@ -7,8 +7,8 @@ import {
 import type { Snapshot } from './session'
 import { WireRoutes } from './routing'
 import {
-  emptyLayout, endpointKey, footprint, key, localPins, occupancy, pin, pinPosition, plus,
-  type Attachment, type Block, type ChipInfo, type Endpoint, type Kind, type Vec
+  emptyLayout, endpointKey, footprint, key, localPins, occupancy, pin, pinPosition, plus, regionBounds,
+  type Attachment, type Block, type ChipInfo, type Endpoint, type Kind, type Region, type Vec
 } from './world'
 
 export type Item = Kind | 'wire' | 'probe'
@@ -30,7 +30,7 @@ export type Aim = {
   waypoint?: Vec
 }
 export type Draft = { from: Attachment; startHeight: number; bends: Vec[] }
-export type Probe = { net: number; bit: number; tick: number; driver: string; readers: number; branches: number }
+export type Probe = { net: number; bit: number; driver: string; readers: number; branches: number }
 export type Pose = { foot: Vec; yaw: number; pitch: number; flying: boolean; velocity: number }
 
 const reach = 9
@@ -59,8 +59,10 @@ export class Editor {
   pinned?: Endpoint | { wire: string }
   free = false
   layer = 0
+  chipSelection?: { first?: Vec; last?: Vec }
   pose: Pose = this.spawn()
 
+  onFrame?: (ms: number) => void
   onAim: () => void = () => {}
   private drawing: Drawing
   private moveGround: (x: number, z: number) => void
@@ -82,7 +84,6 @@ export class Editor {
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
     this.scene.background = new T.Color(0xa6c9d0)
     this.scene.fog = new T.Fog(0xa6c9d0, 25, 115)
     this.scene.add(new T.HemisphereLight(0xfff9e9, 0x798479, 1.83))
@@ -95,17 +96,21 @@ export class Editor {
     const resize = () => {
       const { clientWidth: w, clientHeight: h } = canvas
       if (!w || !h) return
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3840 / Math.max(w, h),
+        Math.sqrt(3840 * 2160 / (w * h))))
       this.renderer.setSize(w, h, false)
       this.camera.aspect = w / h
       this.camera.updateProjectionMatrix()
       this.invalidate()
     }
     new ResizeObserver(resize).observe(canvas)
+    window.addEventListener('resize', resize)
     this.drawing = new Drawing(this.scene)
     resize()
     let last = performance.now()
     this.renderer.setAnimationLoop(now => {
       const dt = Math.min(0.055, Math.max(0, (now - last) / 1000))
+      this.onFrame?.(Math.max(0, now - last))
       last = now
       if (this.locked) this.move(dt)
       if (!this.dirty) return
@@ -119,13 +124,6 @@ export class Editor {
 
   spawn(): Pose {
     return { foot: [0, 0, 6], yaw: 0, pitch: -0.22, flying: false, velocity: 0 }
-  }
-
-  restore(pose: Pose) {
-    this.pose = structuredClone(pose)
-    this.clearInput()
-    this.floor = this.blocked([pose.foot[0], pose.foot[1] - 0.02, pose.foot[2]])
-    this.syncCamera()
   }
 
   syncCamera() {
@@ -242,18 +240,12 @@ export class Editor {
     return { id: '', kind: this.item, rotation: this.rotation, pos: aim.placement }
   }
 
-  setState(state: Snapshot, switched: boolean) {
+  setState(state: Snapshot) {
     this.state = state
     this.catalogue.clear()
-    for (const chip of state.catalogue) this.catalogue.set(chip.id, chip)
+    for (const chip of [...state.catalogue, ...state.placedChips]) this.catalogue.set(chip.id, chip)
     this.cells = occupancy(state.layout.blocks.values(), this.catalogue)
     this.routes = new WireRoutes(state.layout, this.catalogue)
-    if (switched) {
-      this.draft = this.pinned = undefined
-      this.free = false
-      this.layer = 0
-      this.rotation = 0
-    }
     this.indexGeometry()
     this.drawing.rebuild(state, this.catalogue, this.routes)
     this.ghost = this.selection = ''
@@ -437,7 +429,7 @@ export class Editor {
     if (contact && wire && this.wireIndex) contact = undefined
 
     let placement = cell?.adjacent ?? (surface && vec(surface).map(Math.round) as Vec | undefined)
-    if (this.free && this.item !== 'wire' && this.item !== 'probe') {
+    if (this.free && (this.chipSelection || (this.item !== 'wire' && this.item !== 'probe'))) {
       const point = ray.intersectPlane(new T.Plane(ground.normal, -this.layer), temp)
       placement = point && ray.origin.distanceTo(point) <= reach ? [Math.round(point.x), this.layer, Math.round(point.z)] : undefined
     }
@@ -462,6 +454,18 @@ export class Editor {
     this.invalidate()
   }
 
+  corner(aim = this.aim) {
+    return this.free ? aim?.placement : aim?.cell?.pos ?? aim?.placement
+  }
+
+  chipRegion(aim = this.aim): Region | undefined {
+    const selection = this.chipSelection
+    if (!selection) return
+    const corner = this.corner(aim)
+    const first = selection.first ?? corner
+    if (first) return regionBounds([first, selection.last ?? corner ?? first])
+  }
+
   attachment(aim = this.aim): Attachment | undefined {
     if (aim?.contact) return aim.contact.end
     const wire = aim?.wire
@@ -484,7 +488,7 @@ export class Editor {
     if (net === undefined || !this.state) return
     const network = this.byNet.get(net)!
     return {
-      net, bit: this.state.values[net], tick: this.state.tick,
+      net, bit: this.state.values[net],
       driver: network.driver, readers: network.readers, branches: network.wires.length
     }
   }
@@ -498,6 +502,7 @@ export class Editor {
     this.canvas.dataset.wire = aim?.wire?.id ?? ''
     this.canvas.dataset.candidates = String(aim?.candidates ?? 0)
     this.canvas.dataset.waypoint = aim?.waypoint?.join(',') ?? ''
+    this.canvas.dataset.region = this.chipRegion()?.map(key).join(':') ?? ''
     this.preview()
     this.highlight()
     this.onAim()
@@ -524,6 +529,29 @@ export class Editor {
 
   private preview() {
     const aim = this.aim
+    if (this.chipSelection) {
+      const region = this.chipRegion()
+      const signature = JSON.stringify(['chip', region])
+      if (this.ghost === signature) return
+      this.ghost = signature
+      this.clear(this.overlay)
+      if (!region) return
+      const [min, max] = region
+      const box = new T.Mesh(cube, new T.MeshBasicMaterial({
+        color: 0x80e5c4, transparent: true, opacity: 0.16, depthWrite: false
+      }))
+      box.position.set((min[0] + max[0]) / 2, (min[1] + max[1] + 1) / 2, (min[2] + max[2]) / 2)
+      box.scale.set(max[0] - min[0] + 1, max[1] - min[1] + 1, max[2] - min[2] + 1)
+      this.overlay.add(box)
+      const ink = new T.MeshBasicMaterial({
+        color: 0xa2f5da, depthTest: false, depthWrite: false, transparent: true, opacity: 0.9
+      })
+      const edges = outlines.getAttribute('position')
+      const corner = (index: number) => vec(new T.Vector3().fromBufferAttribute(edges, index)
+        .multiply(box.scale).add(box.position))
+      for (let i = 0; i < edges.count; i += 2) this.bar(this.overlay, corner(i), corner(i + 1), 0.018, ink)
+      return
+    }
     const block = this.placement(aim)
     const valid = block ? this.valid(block) : false
     const attached = aim && this.attachment(aim)
@@ -556,8 +584,8 @@ export class Editor {
   private highlight() {
     const state = this.state
     if (!state) return
-    const aim = this.aim
-    const net = this.item === 'probe' || this.pinned ? this.targetNet() : undefined
+    const aim = this.chipSelection ? undefined : this.aim
+    const net = !this.chipSelection && (this.item === 'probe' || this.pinned) ? this.targetNet() : undefined
     const picked = aim?.contact ?? aim?.wire
     const signature = JSON.stringify(networkSignature(net, aim))
     if (signature === this.selection) return
