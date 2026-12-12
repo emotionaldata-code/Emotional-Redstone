@@ -34,12 +34,12 @@ Apri l’indirizzo stampato da Vite. Clicca sul mondo o su **Entra nel laborator
 | Ruotare l’anteprima o il pezzo puntato | R o T |
 | Scorrere i fili sotto il mirino | C |
 | Annullare il filo in corso o liberare la sonda | X |
-| Attivare la posa libera e regolarne quota o distanza | G, PagSu e PagGiù |
+| Attivare la posa libera dei componenti e regolarne la quota | G, PagSu e PagGiù |
 | Mettere in pausa o riprendere | P |
 | Mettere in pausa e avanzare di esattamente un tick | O |
 | Impostare la velocità della simulazione | Campo tick/s nel menu, da 1 a 1000 |
 
-Nell’inventario scegli uno slot e poi il pezzo da assegnare. Per cablare, seleziona il filo e clicca i due contatti. Il filo aggira i blocchi con angoli retti. Tra i due clic puoi fissare punti di passaggio. Agganciati a un tratto per creare una giunzione. Il nodo a rombo distingue la giunzione da un incrocio. Con **G** puoi fissare un nodo a mezz’aria e regolarne la distanza. Le prese piatte sono ingressi, i contatti a rombo sui componenti sono uscite.
+Nell’inventario scegli uno slot e poi il pezzo da assegnare. Per cablare, seleziona il filo e clicca i due contatti. Tra i due clic puoi fissare punti di passaggio. Le curve e le deviazioni attorno ai componenti restano alla quota di partenza. Il filo cambia altezza solo per raggiungere un contatto o un filo a una quota diversa. Agganciati a un tratto per creare una giunzione. Il nodo a rombo distingue la giunzione da un incrocio. Le prese piatte sono ingressi, i contatti a rombo sui componenti sono uscite.
 
 Con la sonda evidenzia un’intera rete e leggi valore, pilota, numero di ingressi e tick. Un clic fissa la rete mentre ti muovi o fai avanzare la simulazione. La posa libera di un solido usa un piano orizzontale alla quota indicata, regolabile anche mentre voli.
 
@@ -60,7 +60,7 @@ Il test browser richiede Chrome installato e un server del laboratorio già avvi
 LAB_URL=http://127.0.0.1:5173/ npm run test:browser
 ```
 
-Lo script usa mouse catturato, tastiera e menu reali. Costruisce e prova il primo chip e una sua copia annidata, verifica il ripristino del banco, prova otto fili paralleli con scavalcamento e diramazione e controlla l’isolamento tra contesti e il reset della pagina. Blocca le richieste a origini esterne. Con `LAB_SCREENSHOT=/tmp/rete.png` cattura la rete con la sonda fissata.
+Lo script usa mouse catturato, tastiera e menu reali. Costruisce e prova il primo chip e una sua copia annidata, verifica il ripristino del banco, prova otto fili paralleli con incrocio e diramazione e controlla l’isolamento tra contesti e il reset della pagina. Blocca le richieste a origini esterne. Con `LAB_SCREENSHOT=/tmp/rete.png` cattura la rete con la sonda fissata.
 
 ## Benchmark dei fili
 

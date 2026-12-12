@@ -216,8 +216,7 @@ function run(view: Editor) {
         else if (activeItem) text = name(activeItem) + ' · Clic  Posa · R  Ruota'
       }
       if (activeItem === 'probe' && probe) text += view.pinned ? ' · X  Libera' : ' · Clic  Fissa'
-      if (view.free) text += activeItem === 'wire'
-        ? ' · Nodo libero a ' + view.depth + ' m' : ' · Quota ' + view.layer
+      if (view.free && activeItem !== 'wire') text += ' · Quota ' + view.layer
       text += possible
     }
     setText($('context'), text)
@@ -436,16 +435,17 @@ function run(view: Editor) {
       case 'KeyC': view.cycle(); break
       case 'KeyX': view.draft = view.pinned = undefined; break
       case 'KeyG':
+        if (view.item === 'wire') return
         view.free = !view.free
         if (view.free) view.layer = Math.max(0, Math.round(view.pose.foot[1]))
         break
       case 'PageUp':
       case 'PageDown': {
         e.preventDefault()
+        if (view.item === 'wire') return
         view.free = true
         const delta = code === 'PageUp' ? 1 : -1
-        if (view.item === 'wire') view.depth = Math.max(1, Math.min(8, view.depth + delta * 0.5))
-        else view.layer = Math.max(0, view.layer + delta)
+        view.layer = Math.max(0, view.layer + delta)
         break
       }
       default: return
@@ -480,14 +480,15 @@ function run(view: Editor) {
     if (view.item === 'wire') {
       const target = view.attachment(aim)
       if (!view.draft) {
-        if (target) view.draft = { from: target, bends: [] }
+        const source = aim.contact ?? aim.wire
+        if (target && source) view.draft = { from: target, startHeight: source.pos[1], bends: [] }
         else announce('Punta un pin o un filo da diramare.', aim.point)
       } else if (target) {
         if ([...responses.values()].some(pending => pending.circuit)) return
-        send({ type: 'connect', ...view.draft, to: target }, {
+        send({ type: 'connect', from: view.draft.from, bends: view.draft.bends, to: target }, {
           pos: aim.contact?.pos ?? aim.wire?.pos, circuit: true
         })
-      } else view.draft.bends.push(aim.waypoint)
+      } else if (aim.waypoint) view.draft.bends.push(aim.waypoint)
       view.invalidate()
       return
     }

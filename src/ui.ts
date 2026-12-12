@@ -48,7 +48,7 @@ export const markup = `
         <dt>R / T</dt><dd>Ruota anteprima / componente puntato</dd>
         <dt>C</dt><dd>Scorri i fili sotto il mirino</dd>
         <dt>X</dt><dd>Annulla cablaggio o libera la sonda</dd>
-        <dt>G · PagSu / PagGiù</dt><dd>Posa libera, cambia quota o distanza del nodo</dd>
+        <dt>G · PagSu / PagGiù</dt><dd>Posa libera e quota dei componenti</dd>
         <dt>P / O</dt><dd>Pausa o ripresa / Avanza di un tick</dd>
       </dl>
     </details>

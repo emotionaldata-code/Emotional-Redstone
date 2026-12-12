@@ -97,7 +97,7 @@ async function game(context) {
     await target(attachment, ...from)
     await click()
     for (const point of bends) {
-      await aim(point)
+      await target('waypoint', point.join(','), point)
       await click()
     }
     await target('contact', ...to)
@@ -195,34 +195,27 @@ async function eightWires(g) {
   await place(2, [0, 0, 9])
   for (let turn = 0; turn < 3; turn++) await press('r')
   await place(3, [0, 0, -2])
-  const overLever = lever('b29', 0, 9)
-  const overLamp = ['b30:A', [0, 0.43, -1.54]]
+  const crossLever = lever('b29', 0, 9)
+  const crossLamp = ['b30:A', [0, 0.43, -1.54]]
   await press('1')
-  await target('contact', ...overLever)
+  await target('contact', ...crossLever)
   await click()
+  // Free placement keys must not change a wire's plane, even while flying.
   await press('g')
   await press('PageUp')
-  const [px, py, pz] = await pose()
-  const knots = []
-  for (const point of [[0.08, 2.6, pz + 4], [0.08, 2.6, pz - 4]]) {
-    await aim(point)
-    await click()
-    const waypoint = (await g.canvas.getAttribute('data-waypoint')).split(',').map(Number)
-    knots.push(waypoint)
-    assert.ok(waypoint[1] > 1.5 && Math.abs(waypoint[0] - px) < 0.5 && waypoint[1] < py + 1.62)
-  }
-  await target('contact', ...overLamp)
+  await target('waypoint', '-0.75,0.43,7.5', [-0.75, 0.43, 7.5])
+  await click()
+  await press('PageDown')
+  await target('waypoint', '-0.75,0.43,-0.5', [-0.75, 0.43, -0.5])
+  await click()
+  await target('contact', ...crossLamp)
   await click()
   await state('wires', 11)
 
   await press('5')
+  const [px, py, pz] = await pose()
   const eye = py + 1.62
-  const projected = knots.map(([x, y, z]) => {
-    const scale = (eye - 0.43) / (eye - y)
-    return [px + (x - px) * scale, pz + (z - pz) * scale]
-  })
-  const weight = (3 - projected[0][1]) / (projected[1][1] - projected[0][1])
-  await aim([projected[0][0] + weight * (projected[1][0] - projected[0][0]), 0.43, 3])
+  await aim([-0.75, 0.43, 3])
   await wait(() => Number(document.querySelector('#scene').dataset.candidates) >= 2)
   const before = await g.canvas.getAttribute('data-wire')
   await press('c')
@@ -245,22 +238,22 @@ async function eightWires(g) {
   if (process.env.LAB_SCREENSHOT)
     await page.screenshot({ path: process.env.LAB_SCREENSHOT })
   await press('x')
-  await verifyBit(overLamp, 0)
+  await verifyBit(crossLamp, 0)
   await toggle([0, 0, 9])
   await step()
-  await verifyBit(overLamp, 1)
+  await verifyBit(crossLamp, 1)
   await verifyBit(lamp('b8', 4, 3), 1)
   await verifyBit(lamp('b10', 4, 4), 0)
 
   await press('1')
   await target('contact', ...lever('b7', -4, 3))
   await click()
-  await target('contact', ...overLever)
+  await target('contact', ...crossLever)
   await click()
   await page.getByText('La rete ha già un’uscita pilota.', { exact: true }).waitFor()
   assert.equal(await count('wires'), 11)
   await press('x')
-  console.log('Otto fili paralleli, scavalcamento, giunzione del quarto, sonda fissata e rifiuto di due piloti verificati.')
+  console.log('Otto fili paralleli, incrocio, giunzione del quarto, sonda fissata e rifiuto di due piloti verificati.')
 
   const blocks = await count('blocks')
   await place(4, [-2, 0, 3])
@@ -336,7 +329,10 @@ try {
 
   await place(2, [-2, 0, 3])
   await place(3, [0, 0, 3])
-  await connect(lever('b1', -2, 3), lamp('b2', 0, 3))
+  await connect(lever('b1', -2, 3), lamp('b2', 0, 3), {
+    bends: [[-1.25, 0.43, 3.75], [-0.75, 0.43, 3.75]]
+  })
+  await target('wire', 'w3', [-1, 0.43, 3.75])
   await target('block', '-2,0,3', [-2, 0.65, 3])
   await press('f')
   await step()

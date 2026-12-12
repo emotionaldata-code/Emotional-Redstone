@@ -27,9 +27,9 @@ export type Aim = {
   candidates: number
   candidate: number
   point?: Vec
-  waypoint: Vec
+  waypoint?: Vec
 }
-export type Draft = { from: Attachment; bends: Vec[] }
+export type Draft = { from: Attachment; startHeight: number; bends: Vec[] }
 export type Probe = { net: number; bit: number; tick: number; driver: string; readers: number; branches: number }
 export type Pose = { foot: Vec; yaw: number; pitch: number; flying: boolean; velocity: number }
 
@@ -59,7 +59,6 @@ export class Editor {
   pinned?: Endpoint | { wire: string }
   free = false
   layer = 0
-  depth = 4
   pose: Pose = this.spawn()
 
   onAim: () => void = () => {}
@@ -443,10 +442,17 @@ export class Editor {
       placement = point && ray.origin.distanceTo(point) <= reach ? [Math.round(point.x), this.layer, Math.round(point.z)] : undefined
     }
     if (placement && placement[1] < 0) placement = undefined
-    const waypoint = !this.free && surface ? surface.clone().add(new T.Vector3(0, 0.075, 0)) : ray.at(this.depth, temp)
+    let waypoint: Vec | undefined
+    if (this.draft && !contact && !wire) {
+      // Only snap X and Z. The surface behind the cursor must not change the wire height.
+      const level = this.draft.startHeight
+      const t = (level - ray.origin.y) / ray.direction.y
+      const point = ray.at(t > 0 ? Math.min(t, reach) : reach, temp)
+      waypoint = this.routes.point([snap(point.x), level, snap(point.z)])
+    }
     return {
       cell, placement, contact, wire, candidates: list.length, candidate: list.length ? this.wireIndex % list.length : 0,
-      point: surface ? vec(surface) : undefined, waypoint: [snap(waypoint.x), Math.max(0.125, snap(waypoint.y)), snap(waypoint.z)]
+      point: surface ? vec(surface) : undefined, waypoint
     }
   }
 
@@ -491,7 +497,7 @@ export class Editor {
     this.canvas.dataset.contact = aim?.contact ? endpointKey(aim.contact.end) : ''
     this.canvas.dataset.wire = aim?.wire?.id ?? ''
     this.canvas.dataset.candidates = String(aim?.candidates ?? 0)
-    this.canvas.dataset.waypoint = aim?.waypoint.join(',') ?? ''
+    this.canvas.dataset.waypoint = aim?.waypoint?.join(',') ?? ''
     this.preview()
     this.highlight()
     this.onAim()
@@ -534,9 +540,9 @@ export class Editor {
         const points = this.routes.path(from, draft.bends, target)
         const material = new T.MeshBasicMaterial({ color: 0xffffce })
         for (let i = 1; i < points.length; i++) this.bar(this.overlay, points[i - 1], points[i], 0.036, material)
-        if (!attached && aim) {
+        if (aim?.waypoint) {
           const knot = new T.Mesh(diamond, material)
-          knot.position.set(...this.routes.point(aim.waypoint))
+          knot.position.set(...aim.waypoint)
           knot.scale.setScalar(0.14)
           this.overlay.add(knot)
         }
