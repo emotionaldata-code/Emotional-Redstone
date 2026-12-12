@@ -119,6 +119,12 @@ export class Simulator {
   }
 
   private enqueue(gate: number, value: number) {
+    // Both halves of an uninitialised latch would fall in lockstep. Let
+    // the first fall alone so the feedback settles to complementary bits.
+    if (!value) {
+      const control = this.graph.latchControl[gate]
+      if (control >= 0 && this.values[control]) return
+    }
     this.next[this.pendingCount++] = (gate << 1) | value
   }
 

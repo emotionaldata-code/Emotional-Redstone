@@ -41,6 +41,7 @@ export type Graph = Gates & {
   wires: Map<string, number>
   drivers: Map<number, string>
   ports: number
+  latchControl: Int32Array
   fanout: { offsets: Uint32Array; groups: Uint32Array; a: Uint32Array; b: Uint32Array }
 }
 
@@ -181,12 +182,34 @@ function fanout(count: number, { a, b }: Gates) {
   return { offsets, groups, a: left, b: right }
 }
 
+// Identify reciprocal NANDs with two independent controls. Only the second
+// gate needs a tie-breaker, and only when both controls are inactive (high).
+function latchControls(count: number, { a, b, outputs }: Gates) {
+  const driver = new Int32Array(count).fill(-1)
+  const control = new Int32Array(outputs.length).fill(-1)
+  for (let i = 0; i < outputs.length; i++) {
+    if (a[i] !== b[i]) {
+      check(i, driver[a[i]], b[i])
+      check(i, driver[b[i]], a[i])
+    }
+    driver[outputs[i]] = i
+  }
+  function check(i: number, peer: number, input: number) {
+    if (peer < 0 || a[peer] === b[peer]) return
+    const out = outputs[i]
+    const other = a[peer] === out ? b[peer] : b[peer] === out ? a[peer] : -1
+    if (other >= 0 && other !== input && other !== outputs[peer] && input !== out) control[i] = other
+  }
+  return control
+}
+
 export function compile(
   layout: Layout, catalogue: Catalogue, schemas: ReadonlyMap<string, ChipSchema>,
   plan = prepare(layout, catalogue, schemas)
 ): Graph {
   const graph = wire(layout, plan)
   return {
-    ...graph, plan, fanout: fanout(graph.count, graph)
+    ...graph, plan, fanout: fanout(graph.count, graph),
+    latchControl: latchControls(graph.count, graph)
   }
 }

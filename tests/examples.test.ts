@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { board, loadExample } from '../src/examples'
 import { Lab } from '../src/lab'
+import { Simulator } from '../src/simulator'
 import type { Block } from '../src/world'
 
 const advance = (lab: Lab, ticks: number) => {
@@ -70,6 +71,42 @@ describe('Esempi cablati con sole NAND', () => {
       expect(lab.signal(q, 'A')).toBe(project.signal(Q, 'A'))
       advance(lab, 1)
       advance(project, 1)
+    }
+  })
+
+  it('stabilizza il latch D anche da un vecchio salvataggio in oscillazione e conserva le scritture', () => {
+    const lab = new Lab()
+    const { D, E, Q, N } = board(lab, {
+      D: ['lever', 0, 0], E: ['lever', 0, 1], inv: ['nand', 1, 0],
+      set: ['nand', 2, 0], reset: ['nand', 2, 1], Q: ['nand', 3, 0], N: ['nand', 3, 1]
+    }, [
+      ['D', 'inv.A'], ['D', 'inv.B'], ['D', 'set.A'], ['E', 'set.B'],
+      ['inv', 'reset.A'], ['E', 'reset.B'], ['set', 'Q.A'], ['N', 'Q.B'],
+      ['reset', 'N.A'], ['Q', 'N.B']
+    ])
+    const state = () => [lab.signal(Q, 'Y'), lab.signal(N, 'Y')]
+    lab.sim.advance(25)
+    expect(state()).toEqual([0, 1])
+    expect(lab.sim.work.changed).toBe(0)
+    const saved = lab.sim.checkpoint()
+    saved.values[lab.sim.graph.outputs[3]] = 1
+    // Both gates used to schedule a falling edge every other tick.
+    saved.pending = [3 << 1, 4 << 1]
+    lab.sim = new Simulator(lab.sim.graph, undefined, saved)
+    lab.sim.advance(20)
+    expect(state()).toEqual([0, 1])
+    expect(lab.sim.checkpoint().pending).toEqual([])
+    for (const bit of [1, 0]) {
+      set(lab, D, bit)
+      lab.sim.advance(5)
+      set(lab, E, 1)
+      lab.sim.advance(5)
+      set(lab, E, 0)
+      lab.sim.advance(5)
+      set(lab, D, 1 - bit)
+      lab.sim.advance(5)
+      expect(state()).toEqual([bit, 1 - bit])
+      expect(lab.sim.work.changed).toBe(0)
     }
   })
 
