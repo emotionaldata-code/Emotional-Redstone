@@ -1,4 +1,5 @@
 import './datapath.mjs'
+import { PROGRAM_MEMORY, PROGRAM_SIZE } from '../src/program/hardware.ts'
 import { board, range } from './circuits.mjs'
 
 const ram = n => 'RAM '+2**n+'x32'
@@ -14,13 +15,14 @@ for (const [low,n] of [[1,4],[4,7],[7,9],[9,12]]) {
     return [gate('MUX '+count+' a 1 32 bit',...banks,sel)]
   })
 }
-board('Memoria programma 16x32','PC:16 D:32 Programma Scrivi','Q:32 FuoriProgramma', ({ gate, split }) => {
-  const [addr,...bits] = split('PC',4,...range(12).map(() => 1))
+board(PROGRAM_MEMORY,'PC:16 D:32 Programma Scrivi','Q:32 FuoriProgramma', ({ gate, split }) => {
+  const width = Math.log2(PROGRAM_SIZE)
+  const [addr,...bits] = split('PC',width,...range(16-width).map(() => 1))
   const any = list => list.length === 1 ? list[0]
     : gate('OR',any(list.slice(0,list.length>>1)),any(list.slice(list.length>>1)))
   const invalid = any(bits)
   const write = gate('AND',gate('AND','Scrivi','Programma'),gate('NOT',invalid))
-  return [gate(ram(4),'D',addr,write),invalid]
+  return [gate(ram(width),'D',addr,write),invalid]
 })
 board('Instruction Register','D:32 CaricaIR','Q:32', ({ gate }) => [gate('Registro 32 bit','D','CaricaIR')])
 for (const n of [4,16,32]) {

@@ -2,7 +2,7 @@
 
 L'obiettivo è eseguire nel simulatore programmi scritti in un nostro linguaggio e risolvere problemi in stile Advent of Code. Il primo programma completo dovrà **leggere una sequenza di interi, sommarli, stampare il risultato e fermarsi**. Leggendo un numero alla volta potremo elaborare anche input più lunghi della RAM.
 
-**Fasi 4.5–4.9 completate.** Il mondo pubblico `CPU 32 bit` esegue un programma precaricato che somma 7 e 5.
+**Fasi 4.5–4.10 completate.** Il mondo pubblico `CPU 32 bit` esegue un programma precaricato che somma 7 e 5.
 
 ## Architettura di riferimento
 
@@ -13,7 +13,7 @@ Il processore legge le istruzioni da una memoria separata dai dati. Ogni mondo h
 | Dati e ALU | 32 bit | Interi senza segno o con segno in complemento a due |
 | Registri generali | 8 × 32 bit | Da `R0` a `R7`, selezionati con 3 bit |
 | Program Counter (PC) | 16 bit | Fino a 65.536 indirizzi di istruzione |
-| Memoria programma | Istruzioni da 32 bit | Un'istruzione per indirizzo, in una memoria separata dai dati. Partire con 16 istruzioni |
+| Memoria programma | Istruzioni da 32 bit | Un'istruzione per indirizzo, in una memoria separata dai dati. 512 istruzioni disponibili |
 | RAM dati | 4.096 × 32 bit | 16 KiB, con 12 bit di indirizzo per parola |
 | Controllo | Più fasi per istruzione | Una sola istruzione in esecuzione alla volta |
 | Ingresso e uscita | Flussi di parole da 32 bit | Prima numeri, poi anche testo. La GPU resta fuori da questa roadmap |
@@ -51,7 +51,7 @@ La [guida alle istruzioni](docs/isa.md) documenta i 26 opcode supportati e un pr
 | # | Chip | Funzione |
 |---|---|---|
 | 13 | CLOCK 2 fasi | Prepara e Avanza alternati, periodo di 262 tick |
-| 14 | Memoria programma 16x32 | Contiene 16 parole e segnala FuoriProgramma oltre l’indirizzo 15 |
+| 14 | Memoria programma 512x32 | Contiene 512 parole e segnala FuoriProgramma oltre l’indirizzo 511 |
 | 15 | Instruction Register | Acquisisce D con CaricaIR |
 | 16 | Instruction Decoder 32 bit | Estrae operandi, costanti, operazione e segnali di comando |
 | 17 | Control Unit | Coordina lettura, esecuzione e attese |
@@ -74,7 +74,7 @@ La [guida alle istruzioni](docs/isa.md) documenta i 26 opcode supportati e un pr
 | MUX 32 bit | 256 | 97 |
 | ALU 32 bit | 2.946 | 1.774 |
 | RAM 4096×32 | 1.794.703 | 940.846 |
-| CPU con RAM completa | 1.812.881 | 950.731 |
+| CPU con RAM completa | 1.812.881 | 1.064.918 |
 
 Il sommatore riusa i prodotti intermedi delle XOR per il riporto. Il multiplexer condivide l’inversione del selettore fra tutte le linee. La RAM usa un solo selettore di scrittura per gruppo di banchi. I conteggi misurano il grafo compilato, i tempi di propagazione dipendono dall’operazione.
 
@@ -95,7 +95,7 @@ node --import tsx scripts/test-cpu.mjs
 node --import tsx scripts/test-cpu.mjs --full
 ```
 
-Le prove verificano 38.116 casi sui chip, la scrittura e rilettura di 4.096 parole e dieci programmi con RAM piccola. La modalità completa prova nove programmi con RAM 4096×32, incluso il passaggio fra gli indirizzi 2.047 e 2.048. La prova in streaming con RAM piccola somma 4.097 interi da −1.024 a 3.072, ottenendo 4.195.328.
+Le prove verificano 38.116 casi sui chip, la scrittura e rilettura di 4.096 parole e tutte le 512 parole di programma, più tredici programmi con RAM piccola. La modalità completa prova dodici programmi con RAM 4096×32, incluso il passaggio fra gli indirizzi 2.047 e 2.048. La prova in streaming con RAM piccola somma 4.097 interi da −1.024 a 3.072, ottenendo 4.195.328.
 
 ## Fase 4.8 — Prestazioni
 
@@ -107,7 +107,7 @@ Le prove verificano 38.116 casi sui chip, la scrittura e rilettura di 4.096 paro
 
 ## Fase 4.10 — Memoria programma
 
-- [ ] Portare la capacità da 16 a 512 istruzioni.
+- [x] Capacità portata da 16 a 512 istruzioni con il banco RAM 512x32. Due registri isolano indirizzo e dati della RAM principale durante le istruzioni che non vi accedono.
 
 ## 5. Assembler, IDE, debugger e console
 

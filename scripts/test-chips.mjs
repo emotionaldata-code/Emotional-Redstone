@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
+import { PROGRAM_MEMORY, PROGRAM_SIZE } from '../src/program/hardware.ts'
 import { run } from '../server/builder/run.ts'
-import { tests } from '../server/builder/contracts.ts'
+import { simulate, tests } from '../server/builder/contracts.ts'
 import { boards, range } from './circuits.mjs'
 import { casesFor, adders } from './alu4-cases.mjs'
 import { controlCases, decoderCases, branchCases } from './control.mjs'
@@ -62,4 +63,19 @@ check('PC 16 bit',[0,0x5a5a,...range(16).map(i => (2<<i)-1)].map(D => ({
     {pulse:'Prepara'},{pulse:'Avanza',expect:{Q:(D+1)&65535}}
   ]
 })))
+// Split the trace across requests while keeping the same RAM contents.
+const program = range(PROGRAM_SIZE).map(i => Math.imul(i + 1, 0x9e3779b9))
+const steps = [
+  { set:{ Programma:1 },settle:true },
+  ...program.flatMap((D,PC) => [{ set:{ PC,D },settle:true },{ pulse:'Scrivi',expect:{ Q:D,FuoriProgramma:0 } }]),
+  ...[PROGRAM_SIZE,65535].flatMap(PC => [{ set:{ PC,D:0 },settle:true },{ pulse:'Scrivi',expect:{ FuoriProgramma:1 } }]),
+  { set:{ PC:0,Programma:0 },settle:true },{ pulse:'Scrivi' },
+  ...program.map((Q,PC) => ({ set:{ PC },settle:true,expect:{ Q,FuoriProgramma:0 } }))
+]
+for (let i=0; i<steps.length; i+=128) {
+  const request = simulate.parse({ steps:steps.slice(i,i+128) })
+  const result = run(boards.get(PROGRAM_MEMORY).lab,request)
+  assert(result.passed,PROGRAM_MEMORY+' '+JSON.stringify(result))
+}
+console.log(PROGRAM_MEMORY,program.length,'parole verificate')
 console.log(total,'casi superati')

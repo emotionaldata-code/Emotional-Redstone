@@ -1,3 +1,4 @@
+import { PROGRAM_MEMORY } from '../src/program/hardware.ts'
 import { commands } from './control.mjs'
 import { board, boards } from './circuits.mjs'
 
@@ -29,7 +30,7 @@ export function assemble(full) {
       unit('clock','CLOCK 2 fasi','Abilita')
       unit('pc','PC 16 bit','target','cu.IncrementaPC','cu.SaltaPC','cu.ResetPC','cu.PreparaPC','cu.AvanzaPC')
       const addr = at(gate('MUX 16 bit','pc.Q','Indirizzo','Programma'),7,-9)
-      unit('program','Memoria programma 16x32',addr,'Codice','Programma','Scrivi')
+      unit('program',PROGRAM_MEMORY,addr,'Codice','Programma','Scrivi')
       unit('ir','Instruction Register','program.Q','cu.CaricaIR')
       unit('dec','Instruction Decoder 32 bit','ir.Q')
       unit('bank','Banco 8 registri','result.Q','dec.SrcA','dec.SrcB','dec.Dest','cu.CaricaBanco')
@@ -39,7 +40,7 @@ export function assemble(full) {
       const pending = at(gate('Registro 4 bit',flags,'cu.Campiona'),30,-3)
       const active = at(gate('Registro 4 bit',pending,'cu.CaricaFlag'),33,-3)
       const jumps = ['JMP','JZ','JNZ','JLT','JLTU','JR','JEOF']
-      const watched = [...jumps,'IN','OUT','SAR']
+      const watched = [...jumps,'LOAD','STORE','IN','OUT','SAR']
       const parts = []
       const indices = []
       let skip = 0
@@ -66,9 +67,13 @@ export function assemble(full) {
       unit('io','IO 32 bit','In','bank.A','Disponibile','FineInput','RicevitorePronto','cu.LeggiIN','cu.ScriviOUT','Reset')
       unit('cu','Control Unit','clock.Prepara','clock.Avanza','Reset','program.FuoriProgramma',
         'io.ProntoIN','io.ProntoOUT','branch.Jump','dec.Comandi')
-      const [address] = full ? split('bank.A',12,20) : split('bank.A',4,28)
-      at(address,22,5)
-      unit('ram',full ? 'RAM 4096x32' : 'RAM 16x32','bank.B',address,'cu.ScriviRAM')
+      // Isolate both high-fanout RAM buses during non-memory instructions.
+      const access = at(gate('OR','dec.LOAD','dec.STORE'),21,1)
+      const location = at(gate('Registro 32 bit','bank.A',access),22,3)
+      const data = at(gate('Registro 32 bit','bank.B','dec.STORE'),22,7)
+      const [address] = full ? split(location,12,20) : split(location,4,28)
+      at(address,24,4)
+      unit('ram',full ? 'RAM 4096x32' : 'RAM 16x32',data,address,'cu.ScriviRAM')
       const [sel,io] = split('cu.Fonte',2,1)
       const choice = gate('MUX 4 a 1 32 bit','alu.R','bank.A','dec.Costante','ram.Q',sel)
       at(sel,30,0)

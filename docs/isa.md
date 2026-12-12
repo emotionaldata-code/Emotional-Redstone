@@ -2,6 +2,10 @@
 
 Il PC conta parole. Un incremento passa all'istruzione successiva di 32 bit. Il bit 0 è il meno significativo. Gli otto registri generali sono tutti scrivibili, incluso R0.
 
+La memoria programma contiene 512 istruzioni da 32 bit. Sono validi gli indirizzi da 0 a 511 inclusi. A partire da 512 la CPU segnala `FuoriProgramma` e impedisce la scrittura. La memoria dati rimane separata.
+
+Per caricare un programma, stabilizza `Reset=1` con `Abilita=0`, abilita il clock per un ciclo e fermalo. Attiva `Programma`. Per ogni istruzione imposta `Indirizzo` e `Codice`, attendi la stabilizzazione e pulsa `Scrivi` da 0 a 1 e poi a 0, attendendo ogni volta la stabilizzazione. Disattiva `Programma` e `Reset`, poi avvia con `Abilita=1`. Termina il codice con HALT per evitare di eseguire parole residue.
+
 ## Codifica
 
 | Bit | Campo | Collegamento |

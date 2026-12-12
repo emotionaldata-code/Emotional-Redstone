@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { Simulator } from '../src/simulator.ts'
 import { readBus } from '../src/bus.ts'
 import { endpointKey } from '../src/world.ts'
-import { CLOCK_PERIOD } from '../src/program/hardware.ts'
+import { CLOCK_PERIOD, PROGRAM_SIZE } from '../src/program/hardware.ts'
 import { assemble } from './cpu.mjs'
 
 const full = process.argv.includes('--full')
@@ -19,7 +19,7 @@ const nets = Object.fromEntries([...probes].map(([key,p]) => [key,graph.contacts
 console.log(graph.outputs.length, 'NAND')
 
 function run(name, program, input, expected, fault = false) {
-  assert(program.length <= 16)
+  assert(program.length <= PROGRAM_SIZE)
   const sim = new Simulator(graph)
   const read = ref => sim.values[nets[ref][0]]
   const word = ref => Number(readBus(nets[ref],sim.values)) | 0
@@ -64,7 +64,7 @@ function run(name, program, input, expected, fault = false) {
   for (; count < limit; count++) {
     cycle()
     const address = word('pc.Q', 16)
-    if (address < 16) {
+    if (address < PROGRAM_SIZE) {
       assert.equal(read('cu.Esecuzione'), 1)
       assert.equal(word('ir.Q'), program[address], name + ' PC ' + address)
     }
@@ -130,6 +130,10 @@ run('RAM', [
   load(1, full ? 2047 : 7), load(2, full ? 2048 : 8), load(3, 0xcafe), ins('STORE', 0, 1, 3),
   ins('NOT', 3, 3), ins('STORE', 0, 2, 3), ins('LOAD', 4, 1), ins('LOAD', 5, 2), out(4), out(5), halt
 ], null, [0xcafe, ~0xcafe])
+run('Accessi consecutivi e indirizzo sovrascritto', [
+  load(0, 3), load(1, 5), load(2, 0xabcd), ins('STORE', 0, 0, 1),
+  ins('STORE', 0, 1, 2), ins('LOAD', 0, 0), ins('LOAD', 1, 0), out(0), out(1), halt
+], null, [5, 0xabcd])
 run('Riporto e prestito su 32 bit', [
   load(0, 0), ins('NOT', 1, 0), load(2, 1),
   ins('ADD', 3, 1, 2), jump('JNZ', 11), jump('JLTU', 11), out(3),
@@ -146,4 +150,9 @@ run('Logica e shift', [
   ins('MOV', 5, 4), out(5), ins('NOP'), halt
 ], null, [0x80000033 >> 1, 0x80000033 >>> 1, 0x66, 0x11])
 run('Opcode non valido', [-1], null, [], true)
-run('Fuori programma', [jump('JMP', 16)], null, [], true)
+const last = PROGRAM_SIZE - 1
+const distant = [load(0, 42), jump('JMP', last - 1)]
+distant[last - 1] = out(0)
+distant[last] = halt
+run('Ultima istruzione', distant, null, [42])
+run('Fuori programma', [jump('JMP', PROGRAM_SIZE)], null, [], true)
