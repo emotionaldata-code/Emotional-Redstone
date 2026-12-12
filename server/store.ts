@@ -7,8 +7,8 @@ import { and, asc, desc, eq, isNull } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 import { Library } from '../src/lab'
-import { packLayout, unpackLayout } from '../src/protocol'
-import type { Checkpoint } from '../src/session'
+import { packLayout, packVisit, unpackLayout } from '../src/protocol'
+import { Session, type Checkpoint } from '../src/session'
 import { MAX_NAME_LENGTH, type Chip } from '../src/world'
 import { chips, users, worlds } from './schema'
 
@@ -26,6 +26,25 @@ export const findWorld = (id: string) => db.select({ id: worlds.id, owner: world
   .from(worlds).where(eq(worlds.id, id)).get()
 
 export type WorldRef = Pick<typeof worlds.$inferSelect, 'id' | 'owner'>
+
+export function loadSession({ id, owner }: WorldRef) {
+  const world = db.select({ saved: worlds.saved }).from(worlds)
+    .where(and(eq(worlds.id, id), eq(worlds.owner, owner))).get()
+  if (!world) throw Error('Mondo non trovato.')
+  const { saved } = world
+  return new Session(loadLibrary(owner), saved ? {
+    ...saved, circuit: { ...saved.circuit, layout: unpackLayout(saved.circuit.layout) }
+  } : undefined)
+}
+
+export function visitChip(id: number) {
+  const chip = db.select({ world: { id: worlds.id, owner: worlds.owner, name: worlds.name } }).from(chips)
+    .innerJoin(worlds, and(eq(worlds.id, chips.worldId), eq(worlds.owner, chips.owner)))
+    .where(and(eq(chips.id, id), eq(chips.published, true))).get()
+  if (!chip) return
+  const { world } = chip
+  return packVisit({ id: world.id, name: world.name }, loadSession(world))
+}
 
 export function deleteWorld(owner: number, id: string) {
   return db.transaction(() => {
