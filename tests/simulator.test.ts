@@ -45,7 +45,7 @@ describe('Motore scalare e parole da 32 bit', () => {
       const sim = engines[0]
       work.scalar += sim.work.scalar
       work.groups += sim.work.groups
-      expect(sim.values[graph.contacts.get(osc.id + ':Y')!]).toBe((tick + 1) & 1)
+      expect(sim.values[graph.contacts.get(osc.id + ':Y')![0]]).toBe((tick + 1) & 1)
     }
     expect(work.scalar).toBeGreaterThan(0)
     expect(work.groups).toBeGreaterThan(0)

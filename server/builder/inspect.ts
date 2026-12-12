@@ -1,8 +1,9 @@
+import { jsonWord, readBus } from '../../src/bus'
 import type { Graph } from '../../src/compiler'
 import { Lab, type Library } from '../../src/lab'
 import { WireRoutes } from '../../src/routing'
 import {
-  endpointKey, localPins, pin, pinPosition, type Block, type Chip, type Layout
+  dimensions, endpointKey, localPins, pin, pinPosition, type Block, type Chip, type Layout
 } from '../../src/world'
 import { fail, type CreateChip, type Issue } from './contracts'
 
@@ -24,8 +25,8 @@ export function describe(library: Library, chip: Chip) {
   const { id, name, inputs, outputs, inputOrder, outputOrder } = chip
   const ports = [...inputOrder, ...outputOrder]
   return {
-    id, name, inputs, outputs, dimensions: [1, 1, Math.max(inputs, outputs, 1)],
-    pins: localPins(id, library.chips).map((p, i) => ({ ...p, block: ports[i] })),
+    id, name, inputs, outputs, dimensions: dimensions(inputs, outputs),
+    pins: localPins({ kind: id }, library.chips).map((p, i) => ({ ...p, block: ports[i] })),
     nands: library.schemas.get(id)!.gates.length,
     dependencies: [...new Set([...chip.layout.blocks.values()].map(b => b.kind).filter(k => library.chips.has(k)))]
   }
@@ -34,11 +35,11 @@ export function describe(library: Library, chip: Chip) {
 export function inspect({ layout, library, sim }: Lab) {
   const routes = new WireRoutes(layout, library.chips)
   const { graph } = sim
-  const signal = (net: number) => ({ net, value: sim.values[net] })
+  const signal = (nets: number[]) => ({ nets, width: nets.length, value: jsonWord(readBus(nets, sim.values)) })
   return {
     components: [...layout.blocks.values()].map(block => ({
-      ...block, state: block.kind === 'lever' ? sim.levers.get(block.id) ?? 0 : undefined,
-      pins: localPins(block.kind, library.chips).map(p => ({
+      ...block, state: block.kind === 'lever' ? sim.desired(block.id) : undefined,
+      pins: localPins(block, library.chips).map(p => ({
         ...p, pos: pinPosition(block, p), ...signal(graph.contacts.get(endpointKey(pin(block, p.id)))!)
       }))
     })),
@@ -78,21 +79,21 @@ export function warnings(layout: Layout, library: Library, graph: Graph): Issue[
   }
   const sinks = new Set<number>()
   for (const block of layout.blocks.values()) {
-    for (const p of localPins(block.kind, library.chips)) {
+    for (const p of localPins(block, library.chips)) {
       if (p.output) continue
       const key = endpointKey(pin(block, p.id))
       const net = graph.contacts.get(key)!
-      sinks.add(net)
-      if (!connected.has(key) || !graph.drivers.has(net)) result.push({
+      net.forEach(n => sinks.add(n))
+      if (!connected.has(key) || net.some(n => !graph.drivers.has(n))) result.push({
         code: 'floating', message: 'Ingresso senza pilota.', refs: [block.id + '.' + p.id],
         hint: 'Collegalo a un’uscita se non è intenzionale.'
       })
     }
   }
   for (const block of layout.blocks.values()) {
-    for (const p of localPins(block.kind, library.chips)) {
+    for (const p of localPins(block, library.chips)) {
       const key = endpointKey(pin(block, p.id))
-      if (p.output && (!connected.has(key) || !sinks.has(graph.contacts.get(key)!))) result.push({
+      if (p.output && (!connected.has(key) || graph.contacts.get(key)!.some(n => !sinks.has(n)))) result.push({
         code: 'unused', message: 'Uscita inutilizzata.', refs: [block.id + '.' + p.id],
         hint: 'Collegala a un ingresso o a una lampada.'
       })

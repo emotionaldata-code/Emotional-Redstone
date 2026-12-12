@@ -1,4 +1,5 @@
-import type { Graph } from './compiler'
+import { bitId, type Graph } from './compiler'
+import { jsonWord, parseWord, type Word } from './bus'
 
 export type Evaluation = 'auto' | 'scalar' | 'word'
 export type Work = { scalar: number; groups: number; packed: number; changed: number; fanout: number }
@@ -103,7 +104,28 @@ export class Simulator {
     }
   }
 
+  desired(id: string) {
+    const width = this.graph.contacts.get(id + ':Y')!.length
+    let n = 0n
+    for (let i = width - 1; i >= 0; i--) n = n * 2n + BigInt(this.levers.get(bitId(id, i)) ?? 0)
+    return jsonWord(n)
+  }
+
+  set(id: string, value: Word) {
+    const bus = this.graph.contacts.get(id + ':Y')
+    if (!bus || !this.graph.levers.has(id)) throw Error('Ingresso inesistente.')
+    const word = parseWord(value, bus.length)
+    bus.forEach((net, i) => {
+      const key = bitId(id, i)
+      const bit = Number(word >> BigInt(i) & 1n)
+      if ((this.levers.get(key) ?? 0) === bit) return
+      this.levers.set(key, bit)
+      this.queueLever(net, bit)
+    })
+  }
+
   toggle(id: string) {
+    if (this.graph.contacts.get(id + ':Y')?.length !== 1) throw Error('Scegli una leva da 1 bit.')
     const net = this.graph.levers.get(id)
     if (net === undefined) throw Error('Punta una leva.')
     const bit = 1 ^ (this.levers.get(id) ?? 0)

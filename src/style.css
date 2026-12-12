@@ -310,3 +310,36 @@ summary { cursor: pointer; color: var(--muted); padding: 6px 0; }
   #chat { bottom: 86px; }
   #chat-form kbd { display: none; }
 }
+
+#bus-form { display: grid; gap: 12px; }
+#bus-form input, #bus-form select { min-width: 0; font: inherit; }
+#bus-options, #bus-tools { display: flex; align-items: center; gap: 12px; }
+#bus-form label { display: flex; align-items: center; gap: 6px; }
+#bus-form input[type=checkbox] { min-height: 0; accent-color: #80dbc3; }
+#bus-form select { padding: 6px; }
+#bus-bits { display: flex; justify-content: flex-end; gap: 3px; flex-wrap: wrap; }
+#bus-bits:empty { display: none; }
+#bus-bits button { width: calc(6.25% - 3px); padding: 0; min-height: 32px; font: bold 15px monospace; }
+#bus-bits button:nth-last-child(4n) { border-left: 2px solid #80dbc3; }
+#context { overflow-wrap: anywhere; }
+.signals {
+  position: absolute;
+  top: 72px;
+  max-height: 65vh;
+  overflow: hidden;
+  width: clamp(150px, 14vw, 226px);
+  background: #192125ed;
+  border: 1px solid #fff2;
+  border-radius: 5px;
+  padding: 8px;
+  font-size: 14px;
+}
+#inputs { left: 16px; }
+#outputs { right: 16px; }
+.signals header { padding: 4px 6px 9px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; color: #a9decf; }
+.signals footer { padding: 10px 6px 3px; color: #cccab9; font-size: 12px; }
+.signals div { display: flex; padding: 6px; justify-content: space-between; gap: 6px; border-top: 1px solid #fff1; flex-wrap: wrap; overflow-wrap: anywhere; }
+.signals .current { background: #435149; box-shadow: inset 2px 0 #ace5cc; }
+.signals b { color: #aab4ae; font: 600 13px monospace; }
+.signals .on { color: #ffad79; }
+#chip-filter { width: 100%; margin: 8px 0; }

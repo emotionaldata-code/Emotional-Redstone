@@ -1,3 +1,4 @@
+import { jsonWord, readBus } from './bus'
 import { compile, compileChip, type ChipSchema, type Graph } from './compiler'
 import { Simulator, type Simulation } from './simulator'
 import {
@@ -27,8 +28,10 @@ export class Library {
     const chip: Chip = {
       id: `chip-${this.chips.size + 1}`, name: label, layout: structuredClone(layout),
       inputs: inputOrder.length, outputs: outputOrder.length, inputOrder, outputOrder,
-      inputNames: inputOrder.map((id, i) => layout.blocks.get(id)?.name || 'I' + (i + 1)),
-      outputNames: outputOrder.map((id, i) => layout.blocks.get(id)?.name || 'O' + (i + 1))
+      ports: [...inputOrder, ...outputOrder].map((id, i) => {
+        const { name, width = 1 } = layout.blocks.get(id)!
+        return { name: name || (i < inputOrder.length ? 'I' + (i + 1) : 'O' + (i - inputOrder.length + 1)), width }
+      })
     }
     const schema = compileChip(chip, this.chips, this.schemas)
     this.chips.set(chip.id, chip)
@@ -38,8 +41,8 @@ export class Library {
   }
 
   list(include = (chip: Chip) => !this.hidden.has(chip.id)): ChipInfo[] {
-    return [...this.chips.values()].filter(include).map(({ id, name, inputs, outputs, inputNames, outputNames }) =>
-      ({ id, name, inputs, outputs, inputNames, outputNames }))
+    return [...this.chips.values()].filter(include).map(({ id, name, inputs, outputs, ports }) =>
+      ({ id, name, inputs, outputs, ports }))
   }
 }
 
@@ -86,11 +89,11 @@ export class Lab {
     connect: (from: Attachment, to: Attachment, bends?: Vec[]) => string) => T, validate?: Validate): T {
     const edit = this.edit()
     edit.layout.blocks = new Map(this.layout.blocks)
-    const result = build(edit, ({ kind, pos, rotation = 0 }) => {
+    const result = build(edit, ({ kind, pos, rotation = 0, ...settings }) => {
       if (pos.length !== 3 || !pos.every(Number.isSafeInteger) || pos[1] < 0 || !Number.isInteger(rotation))
         throw Error('Posizione o rotazione non valida.')
-      localPins(kind, this.library.chips)
-      const block = { id: 'b' + ++edit.serial, kind, pos: [...pos] as Vec, rotation: turn(rotation) }
+      localPins({ kind, ...settings }, this.library.chips)
+      const block = { ...settings, id: 'b' + ++edit.serial, kind, pos: [...pos] as Vec, rotation: turn(rotation) }
       edit.layout.blocks.set(block.id, block)
       return block
     }, (from, to, bends = []) => this.addWire(edit, from, to, bends))
@@ -228,8 +231,8 @@ export class Lab {
     return id
   }
 
-  signal(block: Block, name: string): number {
+  signal(block: Block, name: string) {
     const net = this.sim.graph.contacts.get(endpointKey({ type: 'pin', block: block.id, pin: name }))
-    return net === undefined ? 0 : this.sim.values[net]
+    return net === undefined ? 0 : jsonWord(readBus(net, this.sim.values))
   }
 }

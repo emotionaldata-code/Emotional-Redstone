@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { terrain } from './terrain'
-import { partsFor } from './assets'
+import { readBus } from './bus'
+import { blockParts, partsFor } from './assets'
 import {
   blockMatrix, cube, diamond, Drawing, disposeOverlay, outlines, segmentMatrix, shapeMatrix, solidPreview, vec, vector
 } from './drawing'
@@ -13,10 +14,10 @@ import {
 
 export type Item = Kind | 'wire' | 'probe'
 type CellTarget = { pos: Vec; adjacent: Vec; block: Block }
-type ContactTarget = { end: Endpoint; pos: Vec; net: number; role: 'junction' | 'input' | 'output' | 'driver' }
+type ContactTarget = { end: Endpoint; pos: Vec; net: number[]; role: 'junction' | 'input' | 'output' | 'driver' }
 type Network = { wires: string[]; pins: ContactTarget[]; driver: string; readers: number }
-type WireTarget = { id: string; segment: number; pos: Vec; net: number }
-type Segment = { id: string; segment: number; net: number; a: T.Vector3; b: T.Vector3 }
+type WireTarget = { id: string; segment: number; pos: Vec; net: number[] }
+type Segment = { id: string; segment: number; net: number[]; a: T.Vector3; b: T.Vector3 }
 type Zone = { cells: CellTargetBox[]; contacts: ContactTarget[]; segments: Segment[] }
 type CellTargetBox = { pos: Vec; block: Block; bounds: T.Box3; surfaces: T.Box3[] }
 export type Aim = {
@@ -30,10 +31,10 @@ export type Aim = {
   waypoint?: Vec
 }
 export type Draft = { from: Attachment; startHeight: number; bends: Vec[] }
-export type Probe = { net: number; bit: number; driver: string; readers: number; branches: number }
+export type Probe = { net: number[]; bit: bigint; driver: string; readers: number; branches: number }
 export type Pose = { foot: Vec; yaw: number; pitch: number; flying: boolean; velocity: number }
 
-const reach = 9
+const reach = 96
 const eye = 1.62
 const height = 1.71
 const radius = 0.28
@@ -42,7 +43,7 @@ const center = new T.Vector2()
 const unitBox = new T.Box3(new T.Vector3(-0.5, -0.5, -0.5), new T.Vector3(0.5, 0.5, 0.5))
 const snap = (n: number) => Math.round(n * 8) / 8
 const zone = (n: number) => Math.floor(n / 8)
-const networkSignature = (net: number | undefined, aim: Aim | undefined) =>
+const networkSignature = (net: number[] | undefined, aim: Aim | undefined) =>
   net === undefined ? [aim?.contact?.end, aim?.wire?.id, aim?.cell?.pos] : [net]
 
 export class Editor {
@@ -54,6 +55,11 @@ export class Editor {
   state?: Snapshot
   aim?: Aim
   item: Item | undefined = 'wire'
+  format: import('./bus').Format = 'DEC'
+  signed = false
+  width = 1
+  parts = [4,4]
+  merge = false
   rotation = 0
   draft?: Draft
   pinned?: Endpoint | { wire: string }
@@ -69,7 +75,7 @@ export class Editor {
   private cells = occupancy([], this.catalogue)
   private routes = new WireRoutes(emptyLayout(), this.catalogue)
   private zones = new Map<string, Zone>()
-  private byNet = new Map<number, Network>()
+  private byNet = new Map<string, Network>()
   private ray = new T.Raycaster()
   private overlay = new T.Group()
   private hover = new T.Group()
@@ -113,8 +119,9 @@ export class Editor {
       this.onFrame?.(Math.max(0, now - last))
       last = now
       if (this.locked) this.move(dt)
-      if (!this.dirty) return
+      if (!this.drawing.expirePulses(now) && !this.dirty) return
       this.refreshAim()
+      this.drawing.scaleLabels(this.camera)
       this.renderer.render(this.scene, this.camera)
       this.dirty = false
     })
@@ -236,15 +243,43 @@ export class Editor {
   }
 
   placement(aim = this.aim): Block | undefined {
-    if (!aim?.placement || !this.item || this.item === 'wire' || this.item === 'probe') return
-    return { id: '', kind: this.item, rotation: this.rotation, pos: aim.placement }
+    if (this.state?.path.length || !aim?.placement || !this.item || this.item === 'wire' || this.item === 'probe') return
+    const options = this.item === 'splitter' ? { parts: this.parts, merge: this.merge }
+      : this.item === 'lamp' || this.item === 'lever' ? { width: this.width, format: this.format, signed: this.signed } : {}
+    return { ...options, id: '', kind: this.item, rotation: this.rotation, pos: aim.placement }
   }
 
+  overview() {
+    const cells = [...this.state!.layout.blocks.values()].flatMap(b => footprint(b, this.catalogue))
+    if (!cells.length) return
+    const box = new T.Box3().setFromPoints(cells.map(vector))
+    const center = box.getCenter(new T.Vector3())
+    const size = box.getSize(new T.Vector3())
+    const distance = Math.max(5, (size.x + 4) / (this.camera.aspect * 0.81), size.z + 4)
+    this.pose = { foot: [center.x, box.max.y + distance * 0.9, center.z + distance * 0.38],
+      yaw: 0, pitch: -1.25, flying: true, velocity: 0 }
+    this.syncCamera()
+  }
+
+  private stack: Pose[] = []
   setState(state: Snapshot) {
+    const first = !this.state
+    const depth = this.state?.path.length ?? 0
+    if (!this.state) this.stack = []
+    if (depth !== state.path.length) this.pinned = this.draft = this.chipSelection = undefined
     this.state = state
     this.catalogue.clear()
     for (const chip of [...state.catalogue, ...state.placedChips]) this.catalogue.set(chip.id, chip)
     this.cells = occupancy(state.layout.blocks.values(), this.catalogue)
+    if (state.path.length > depth) {
+      this.stack.push(this.pose)
+      this.overview()
+    } else if (state.path.length < depth) {
+      this.pose = this.stack.pop() ?? this.spawn()
+      this.syncCamera()
+    } else if (first && this.pose.foot[1] === 0 && this.pose.foot[2] === 6 && this.cells.size > 12 && !this.locked) {
+      this.overview()
+    }
     this.routes = new WireRoutes(state.layout, this.catalogue)
     this.indexGeometry()
     this.drawing.rebuild(state, this.catalogue, this.routes)
@@ -287,15 +322,15 @@ export class Editor {
         }
       }
     }
-    const network = (net: number) => {
-      let group = this.byNet.get(net)
+    const network = (net: number[]) => {
+      let group = this.byNet.get(net.join())
       if (!group) {
         group = { wires: [], pins: [], driver: 'nessuno', readers: 0 }
-        this.byNet.set(net, group)
+        this.byNet.set(net.join(), group)
       }
       return group
     }
-    const topDriver = (net: number) => drivers.get(net)?.split('/')[0]
+    const topDriver = (net: number[]) => drivers.get(net[0])?.split('/')[0]
     const contact = (end: Endpoint, pos: Vec, output = false, block?: Block) => {
       const net = contacts.get(endpointKey(end))!
       const group = network(net)
@@ -318,14 +353,14 @@ export class Editor {
       const cells = footprint(block, this.catalogue)
       for (const [index, pos] of cells.entries()) {
         const base = blockMatrix(block, pos)
-        const parts = partsFor(block.kind, false, index < cells.length - 1)
-        if (block.kind === 'lever') parts.push(...partsFor(block.kind, true))
+        const parts = blockParts(block, this.catalogue, index)
+        if (block.kind === 'lever' && (block.width ?? 1) === 1) parts.push(...partsFor(block.kind, true))
         const surfaces = parts.map(p => unitBox.clone().applyMatrix4(shapeMatrix(p, base)))
         const bounds = surfaces.reduce((box, part) => box.union(part), new T.Box3())
         const shape = { pos, bounds, block, surfaces }
         add(bounds.min, bounds.max, chunk => chunk.cells.push(shape))
       }
-      for (const p of localPins(block.kind, this.catalogue)) contact(pin(block, p.id), pinPosition(block, p), p.output, block)
+      for (const p of localPins(block, this.catalogue)) contact(pin(block, p.id), pinPosition(block, p), p.output, block)
     }
     for (const [id, point] of layout.junctions) contact({ type: 'junction', id }, this.routes.point(point))
     for (const wire of layout.wires.values()) {
@@ -368,9 +403,10 @@ export class Editor {
     const temp = new T.Vector3()
     const base = ray.intersectPlane(ground, new T.Vector3())
     const floorDistance = base ? ray.origin.distanceTo(base) : Infinity
-    let distance = Math.min(reach, floorDistance)
+    const limit = this.pose.flying ? reach : 9
+    let distance = Math.min(limit, floorDistance)
     let cell: CellTarget | undefined
-    let surface = base && floorDistance <= reach ? base : undefined
+    let surface = base && floorDistance <= limit ? base : undefined
     for (const chunk of zones) {
       for (const shape of chunk.cells) {
         if (!ray.intersectsBox(shape.bounds)) continue
@@ -431,7 +467,7 @@ export class Editor {
     let placement = cell?.adjacent ?? (surface && vec(surface).map(Math.round) as Vec | undefined)
     if (this.free && (this.chipSelection || (this.item !== 'wire' && this.item !== 'probe'))) {
       const point = ray.intersectPlane(new T.Plane(ground.normal, -this.layer), temp)
-      placement = point && ray.origin.distanceTo(point) <= reach ? [Math.round(point.x), this.layer, Math.round(point.z)] : undefined
+      placement = point && ray.origin.distanceTo(point) <= limit ? [Math.round(point.x), this.layer, Math.round(point.z)] : undefined
     }
     if (placement && placement[1] < 0) placement = undefined
     let waypoint: Vec | undefined
@@ -439,7 +475,7 @@ export class Editor {
       // Only snap X and Z. The surface behind the cursor must not change the wire height.
       const level = this.draft.startHeight
       const t = (level - ray.origin.y) / ray.direction.y
-      const point = ray.at(t > 0 ? Math.min(t, reach) : reach, temp)
+      const point = ray.at(t > 0 ? Math.min(t, limit) : limit, temp)
       waypoint = this.routes.point([snap(point.x), level, snap(point.z)])
     }
     return {
@@ -486,9 +522,9 @@ export class Editor {
     if (this.item !== 'probe' && !this.pinned) return
     const net = this.targetNet()
     if (net === undefined || !this.state) return
-    const network = this.byNet.get(net)!
+    const network = this.byNet.get(net.join())!
     return {
-      net, bit: this.state.values[net],
+      net, bit: readBus(net, this.state.values),
       driver: network.driver, readers: network.readers, branches: network.wires.length
     }
   }
@@ -585,19 +621,19 @@ export class Editor {
     const state = this.state
     if (!state) return
     const aim = this.chipSelection ? undefined : this.aim
-    const net = !this.chipSelection && (this.item === 'probe' || this.pinned) ? this.targetNet() : undefined
+    const net = this.chipSelection ? undefined : this.targetNet()
     const picked = aim?.contact ?? aim?.wire
     const signature = JSON.stringify(networkSignature(net, aim))
     if (signature === this.selection) return
     this.selection = signature
     this.clear(this.hover)
-    const network = net === undefined ? undefined : this.byNet.get(net)
+    const network = net === undefined ? undefined : this.byNet.get(net.join())
     const ids = network?.wires ?? (aim?.wire && !aim.contact ? [aim.wire.id] : [])
     if (ids.length) {
       const material = new T.MeshBasicMaterial({ color: network ? 0x91ead2 : 0xffe6a3 })
       for (const id of ids) {
         const points = this.routes.wire(state.layout.wires.get(id)!)
-        for (let i = 1; i < points.length; i++) this.bar(this.hover, points[i - 1], points[i], 0.072, material)
+        for (let i = 1; i < points.length; i++) this.bar(this.hover, points[i - 1], points[i], 0.075 + Math.log2(net?.length ?? 1)*0.01, material)
       }
     }
     const marks = network?.pins ?? (aim?.contact ? [aim.contact] : [])

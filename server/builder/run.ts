@@ -1,3 +1,4 @@
+import { jsonWord, parseWord, readBus, type Word } from '../../src/bus'
 import type { Lab } from '../../src/lab'
 import { Simulator } from '../../src/simulator'
 import { endpointKey, localPins, pin, type Chip } from '../../src/world'
@@ -5,8 +6,8 @@ import { fail, type Run, type Tests } from './contracts'
 import { resolve } from './inspect'
 
 type Step = Run['steps'][number]
-type Values = Record<string, number>
-type Port = { id: string; name?: string; block: string; net: number }
+type Values = Record<string, Word>
+type Port = { id: string; name?: string; block: string; net: number[] }
 
 export function run(lab: Lab, request: Run | Tests, chip?: Chip) {
   const { graph } = lab.sim
@@ -29,14 +30,14 @@ export function run(lab: Lab, request: Run | Tests, chip?: Chip) {
   function lookup(ref: string) {
     if (/^net:\d+$/.test(ref)) {
       const net = Number(ref.slice(4))
-      if (net < graph.count) return net
+      if (net < graph.count) return [net]
     }
     const wire = graph.wires.get(ref) ?? graph.contacts.get(ref)
     if (wire !== undefined) return wire
     const dot = ref.indexOf('.')
     const block = lab.layout.blocks.get(ref.slice(0, dot))
     if (dot > 0 && block) {
-      const p = resolve(localPins(block.kind, lab.library.chips), ref.slice(dot + 1), 'Pin')
+      const p = resolve(localPins(block, lab.library.chips), ref.slice(dot + 1), 'Pin')
       return graph.contacts.get(endpointKey(pin(block, p.id)))!
     }
     if (outputs.some(p => p.name === ref)) return resolve(outputs, ref, 'Lampada').net
@@ -56,12 +57,12 @@ export function run(lab: Lab, request: Run | Tests, chip?: Chip) {
       charge(refs.length)
       return Object.fromEntries(refs.map(ref => {
         if (!cache.has(ref)) cache.set(ref, lookup(ref))
-        return [ref, sim.values[cache.get(ref)!]]
+        return [ref, jsonWord(readBus(cache.get(ref)!, sim.values))]
       }))
     }
-    function set(ref: string, bit: number) {
+    function set(ref: string, bit: Word) {
       const { block } = lever(ref)
-      if ((sim.levers.get(block) ?? 0) !== bit) sim.toggle(block)
+      sim.set(block, bit)
     }
     function advance(ticks: number, untilStable = false) {
       while (ticks && !sim.stable) {
@@ -86,7 +87,7 @@ export function run(lab: Lab, request: Run | Tests, chip?: Chip) {
         charge(inputs.length)
         return {
           ...result(), passed: false, reason, step, expected, actual,
-          inputs: Object.fromEntries(inputs.map(p => [p.id, sim.levers.get(p.block) ?? 0]))
+          inputs: Object.fromEntries(inputs.map(p => [p.id, sim.desired(p.block)]))
         }
       }
       for (const [ref, bit] of Object.entries(action.set ?? {})) set(ref, bit)
@@ -97,7 +98,8 @@ export function run(lab: Lab, request: Run | Tests, chip?: Chip) {
       if (action.settle && !settle()) return failure(remaining ? 'unstable' : 'tick_limit')
       if (action.pulse) {
         const input = lever(action.pulse)
-        const high = sim.levers.get(input.block) || sim.values[input.net]
+        if (input.net.length !== 1) throw Error('Impulso consentito solo su ingressi da un bit.')
+        const high = sim.levers.get(input.block) || sim.values[input.net[0]]
         for (const bit of high ? [0, 1, 0] : [1, 0]) {
           set(action.pulse, bit)
           if (!settle()) return failure(remaining ? 'unstable' : 'tick_limit')
@@ -108,7 +110,7 @@ export function run(lab: Lab, request: Run | Tests, chip?: Chip) {
         snapshots.push({ step, tick: sim.tick, values: read(refs) })
       }
       const actual = read(Object.keys(expected))
-      if (Object.entries(expected).some(([ref, bit]) => actual[ref] !== bit)) return failure('assertion', actual)
+      if (Object.entries(expected).some(([ref, bit]) => BigInt(actual[ref]) !== parseWord(bit, cache.get(ref)!.length))) return failure('assertion', actual)
     }
     return { ...result(), passed: true, outputs: read(outputs.map(p => p.id)) }
   }

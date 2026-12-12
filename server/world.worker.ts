@@ -57,7 +57,7 @@ function execute({ request, action }: WorldCommand): Update {
     }
     default: {
       const update = session.command({ request, action })
-      if (update.type !== 'error') save()
+      if (update.type !== 'error' && action.type !== 'inspect') save()
       return update
     }
   }

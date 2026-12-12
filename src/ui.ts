@@ -5,7 +5,9 @@ export const markup = `
 <div id="hud" data-ui hidden>
   <div id="reticle" aria-hidden="true"></div>
   <div id="feedback" role="status" hidden></div>
-  <div id="simulation" hidden><span id="visit-label" hidden>Visita · Q per azionare le leve</span><span id="paused" hidden>In pausa</span><span id="tick-rate"></span></div>
+  <div id="simulation" hidden><span id="path" hidden></span><span id="visit-label" hidden>Visita · P Pannelli · Q Ingresso · I Ispeziona · V Vista</span><span id="paused" hidden>In pausa</span><span id="tick-rate"></span></div>
+  <aside id="inputs" class="signals" hidden></aside>
+  <aside id="outputs" class="signals" hidden></aside>
   <div id="chat" hidden>
     <div id="chat-log" role="log" aria-label="Messaggi della chat"></div>
     <form id="chat-form" hidden>
@@ -54,6 +56,7 @@ export const markup = `
     </details>
     <details open>
       <summary>Libreria pubblica <span id="public-count"></span></summary>
+      <input id="chip-filter" type="search" placeholder="Cerca un chip o un autore" aria-label="Cerca nella libreria" />
       <ul id="public-list"></ul>
     </details>
   </div>
@@ -82,7 +85,11 @@ export const markup = `
         <dt>Clic sinistro / destro</dt><dd>Posa o cabla / Rimuovi</dd>
         <dt>E</dt><dd>Apri l’inventario o rinomina la leva o la lampada puntata</dd>
         <dt>T o /</dt><dd>Apri la chat. Scrivi /help per i comandi.</dd>
-        <dt>Q</dt><dd>Aziona la leva puntata</dd>
+        <dt>Q</dt><dd>Aziona la leva o modifica il numero</dd>
+        <dt>B</dt><dd>Configura il bus prima della posa</dd>
+        <dt>P</dt><dd>Mostra o nascondi ingressi e uscite. ↑ ↓ per selezionare, Invio per modificare</dd>
+        <dt>I / Backspace</dt><dd>Entra nel chip / Torna al livello precedente</dd>
+        <dt>V</dt><dd>Inquadra tutto il circuito</dd>
         <dt>R / F</dt><dd>Ruota anteprima / componente puntato</dd>
         <dt>C</dt><dd>Scorri i fili sotto il mirino</dd>
         <dt>X</dt><dd>Annulla selezione o cablaggio, oppure libera la sonda</dd>
@@ -107,8 +114,23 @@ export const markup = `
     <input id="port-name" name="name" autocomplete="off" maxlength="${MAX_NAME_LENGTH}" />
     <button type="submit" class="primary">Salva nome</button>
   </form>
-  <div id="menu-error" role="status" hidden></div>
+  <form id="bus-form" hidden>
+    <p id="bus-hint"></p>
+    <input id="bus-value" aria-label="Valore" spellcheck="false" autocomplete="off" required />
+    <div id="bus-tools">
+      <button type="button" data-step="-1">−1</button><button type="button" data-step="1">+1</button>
+      <button type="button" data-step="0">Azzera</button>
+    </div>
+    <div id="bus-bits"></div>
+    <label id="bus-direction"><input id="merge" type="checkbox" /> Unisci le sezioni in un bus</label>
+    <div id="bus-options">
+      <label>Formato <select id="format"><option>DEC</option><option>HEX</option><option>BIN</option><option>LED</option></select></label>
+      <label><input id="signed" type="checkbox" /> Decimale con segno</label>
+    </div>
+    <button class="primary" type="submit">Conferma</button>
+  </form>
+  <div id="menu-error"  role="status" hidden></div>
 </dialog>`
 
-export const names = { wire: 'Filo', lever: 'Leva', lamp: 'Lampada', nand: 'NAND', probe: 'Sonda' }
+export const names = { wire: 'Filo', lever: 'Input', lamp: 'Output', splitter: 'Splitter', nand: 'NAND', probe: 'Sonda' }
 export const probeIcon = `<svg viewBox="0 0 56 56" aria-hidden="true"><path fill="#383f41" d="m8 34 9-9 10 10-9 9z"/><path fill="#619b90" d="M17 25 36 6l12 12-21 17z"/><path fill="#bee1c9" d="m21 25 15-15 4 4-15 15z"/><path fill="#abc2bd" d="m8 34 6 6-7 7-5 1 1-5z"/></svg>`

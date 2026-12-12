@@ -8,11 +8,12 @@ RUN npm run build && npm prune --omit=dev --ignore-scripts
 
 FROM node:24-bookworm-slim
 WORKDIR /app
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=2567 DATABASE_PATH=/app/data/redstone.sqlite
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=2567 DATABASE_PATH=/app/data/redstone-bus.sqlite
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
 COPY server ./server
+COPY scripts ./scripts
 COPY src ./src
 COPY migrations ./migrations
 RUN install -d -o node -g node /app/data

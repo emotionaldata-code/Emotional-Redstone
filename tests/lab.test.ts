@@ -89,19 +89,19 @@ describe('Geometria e reti esplicite', () => {
     expect(chip.outputOrder).toEqual([q1.id, q2.id])
     const lab = new Lab(project.library)
     const b = lab.place({ kind: chip.id, pos: at(1, 1), rotation: 1 })
-    expect(footprint(b, lab.library.chips).map(key)).toEqual(['1,0,1', '0,0,1'])
-    expect(lab.cells.get('0,0,1')).toBe(b)
-    expect(() => lab.place({ kind: 'lamp', pos: at(0, 1) })).toThrow('occupata')
+    expect(footprint(b, lab.library.chips).map(key)).toEqual(['1,0,1'])
+    expect(lab.cells.get('1,0,1')).toBe(b)
+    expect(() => lab.place({ kind: 'lamp', pos: at(1, 1) })).toThrow('occupata')
     const [a, c, x, y] = lab.placeMany([
       { kind: 'lever', pos: at(2, -2) }, { kind: 'lever', pos: at(-1, -2) },
       { kind: 'lamp', pos: at(2, 3) }, { kind: 'lamp', pos: at(-1, 3) }
     ])
-    const [i1, i2] = localPins(chip.id, lab.library.chips)
-    expect(localPins(chip.id, lab.library.chips).map(p => [p.id, p.name])).toEqual([
+    const [i1, i2] = localPins({ kind: chip.id }, lab.library.chips)
+    expect(localPins({ kind: chip.id }, lab.library.chips).map(p => [p.id, p.name])).toEqual([
       ['I1', 'Dato'], ['I2', 'I2'], ['O1', 'O1'], ['O2', 'Risultato']
     ])
-    expect(pinPosition(b, i1)).toEqual([1, 0.43, 0.54])
-    expect(pinPosition(b, i2)).toEqual([0, 0.43, 0.54])
+    expect(pinPosition(b, i1)).toEqual([1.25, 0.43, 0.54])
+    expect(pinPosition(b, i2)).toEqual([0.75, 0.43, 0.54])
     lab.connectMany([
       { from: pin(a, 'Y'), to: pin(b, 'I1') }, { from: pin(c, 'Y'), to: pin(b, 'I2') },
       { from: pin(b, 'O1'), to: pin(x, 'A') }, { from: pin(b, 'O2'), to: pin(y, 'A') }
@@ -112,11 +112,11 @@ describe('Geometria e reti esplicite', () => {
     const sim = lab.sim
     lab.rotate(b.id)
     expect(lab.sim).toBe(sim)
-    expect(lab.cells.get('1,0,0')?.id).toBe(b.id)
+    expect(lab.cells.get('1,0,1')?.id).toBe(b.id)
     expect(lab.cells.get('0,0,1')).toBeUndefined()
-    expect(() => lab.capture([at(1), at(1)])).toThrow('tutte le celle')
+    expect(lab.capture([at(1,1), at(1,1)]).blocks.size).toBe(1)
     expect([lab.signal(x, 'A'), lab.signal(y, 'A')]).toEqual([0, 1])
-    lab.remove(lab.cells.get('1,0,0')!.id)
+    lab.remove(lab.cells.get('1,0,1')!.id)
     expect(lab.layout.wires.size).toBe(0)
   })
 
@@ -190,8 +190,8 @@ describe('Sessione', () => {
     expect(layout.junctions.size).toBe(1)
     expect(layout.wires.size).toBe(2)
     expect(layout.wires.has(branch)).toBe(false)
-    expect(chip.inputNames).toEqual(['Dato'])
-    expect(chip.outputNames).toEqual(['Risultato'])
+    expect(chip.ports.slice(0,1).map(p => p.name)).toEqual(['Dato'])
+    expect(chip.ports.slice(1).map(p => p.name)).toEqual(['Risultato'])
     expect(lab.layout.blocks.has(extra.id)).toBe(true)
     expect(lab.signal(outside, 'A')).toBe(1)
     expect(lab.sim.tick).toBe(1)

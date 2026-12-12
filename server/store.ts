@@ -12,7 +12,7 @@ import { Session, type Checkpoint } from '../src/session'
 import { MAX_NAME_LENGTH, type Chip } from '../src/world'
 import { chips, users, worlds } from './schema'
 
-const file = resolve(process.env.DATABASE_PATH ?? 'data/redstone.sqlite')
+const file = resolve(process.env.DATABASE_PATH ?? 'data/redstone-bus.sqlite')
 mkdirSync(dirname(file), { recursive: true })
 export const sqlite = new Database(file)
 sqlite.pragma('foreign_keys = ON')
@@ -131,8 +131,8 @@ export function importChip(owner: number, id: number) {
       if (existing) return existing
       const layout = unpackLayout(row.layout)
       for (const block of layout.blocks.values()) {
-        if (block.kind === 'lever' || block.kind === 'lamp' || block.kind === 'nand') continue
-        block.kind = copy(source.get(block.kind)!)
+        if (!block.kind.startsWith('chip-')) continue
+        block.kind = copy(source.get(block.kind as Chip['id'])!)
       }
       const listed = row.id === id
       const chip = library.create(availableName(row.name), layout, listed)

@@ -1,34 +1,33 @@
-import { compile } from './compiler'
 import type { Editor } from './editor'
+import { Library } from './lab'
 import { unpackLayout, type WorldPreview } from './protocol'
-import { Simulator } from './simulator'
+import { Session, type Action, type Snapshot } from './session'
+import type { Kind } from './world'
 
 export function startVisit(preview: WorldPreview, view: Editor) {
-  const layout = unpackLayout(preview.layout)
-  const { chips, simulation, rate } = preview
-  const catalogue = new Map(chips.map(({ info }) => [info.id, info]))
-  const schemas = new Map(chips.map(({ info, schema }) => [info.id, schema]))
-  const graph = compile(layout, catalogue, schemas)
-  const sim = new Simulator(graph, undefined, simulation)
-  const { contacts, wires, drivers } = graph
-  view.setState({
-    type: 'snapshot', layout, contacts, wires, drivers, placedChips: [...catalogue.values()], catalogue: [],
-    values: sim.values.slice(), levers: new Map(sim.levers), tick: sim.tick, running: true, rate
+  const library = new Library()
+  const keys = new Map<string, Kind>()
+  function unpack(data: WorldPreview['layout']) {
+    const layout = unpackLayout(data)
+    for (const b of layout.blocks.values()) b.kind = keys.get(b.kind) ?? b.kind
+    return layout
+  }
+  for (const chip of preview.chips) keys.set(chip.id, library.create(chip.name, unpack(chip.layout), false).id)
+  const session = new Session(library, {
+    circuit: { layout: unpack(preview.layout), serial: 0 },
+    simulation: preview.simulation, rate: preview.rate, running: true
   })
-
-  let elapsed = 0
+  const show = (state: Snapshot) => view.setState({ ...state, values:state.values.slice() })
+  show(session.snapshot())
   return {
-    toggle(id: string) {
-      sim.toggle(id)
-      view.apply([], [id, sim.levers.get(id)!])
+    command(action: Action) {
+      const result = session.command({ request: 0, action })
+      if (result.type === 'snapshot') show(result)
+      else if (result.type === 'signals') view.apply(result.values, result.lever)
     },
     frame(ms: number) {
-      elapsed += Math.min(ms, 250) * rate / 1000
-      const ticks = Math.floor(elapsed)
-      if (!ticks) return
-      elapsed -= ticks
-      const changed = sim.advance(ticks, 4)
-      if (changed.length) view.apply(changed)
+      const result = session.frame(ms)
+      if (result?.type === 'signals' && result.values.length) view.apply(result.values)
     }
   }
 }

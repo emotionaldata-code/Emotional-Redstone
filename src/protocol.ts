@@ -42,9 +42,12 @@ export function unpackUpdate(update: WorldUpdate): Update {
 export function packVisit(world: WorldInfo, session: Session) {
   const { lab } = session
   const placed = new Set([...lab.layout.blocks.values()].map(block => block.kind))
-  const chips = lab.library.list(chip => placed.has(chip.id)).map(info => ({
-    info, schema: lab.library.schemas.get(info.id)!
-  }))
+  for (const kind of placed) {
+    const chip = lab.library.chips.get(kind)
+    if (chip) for (const block of chip.layout.blocks.values()) placed.add(block.kind)
+  }
+  const chips = [...lab.library.chips.values()].filter(chip => placed.has(chip.id))
+    .map(({ id, name, layout }) => ({ id, name, layout: packLayout(layout) }))
   return { world, layout: packLayout(lab.layout), chips, simulation: lab.sim.checkpoint(), rate: session.status().rate }
 }
 

@@ -5,10 +5,11 @@ import { iconFor } from './assets'
 import { Editor, type Item } from './editor'
 import { currentVisit, lobby, saveVisit, type WorldConnection, type WorldEntry } from './lobby'
 import { unpackUpdate, type WorldAction, type WorldCommand, type WorldUpdate } from './protocol'
-import { MAX_RATE } from './session'
+import { MAX_RATE, type Action } from './session'
 import { markup, names, probeIcon } from './ui'
 import { startVisit } from './visit'
-import { localPins, MAX_NAME_LENGTH, turn, type Vec } from './world'
+import { display, parseWord, readBus, widthOf, type Format } from './bus'
+import { dimensions, type Block, localPins, MAX_NAME_LENGTH, turn, type Vec } from './world'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 $('app').innerHTML = markup
@@ -51,12 +52,12 @@ function run(view: Editor, onHome: (message?: string) => void) {
   let preview: ReturnType<typeof startVisit> | undefined
   let visitChipId: number | undefined
   const allowedCommands = () => visitChipId ? commands.filter(([cmd]) => cmd === '/help' || cmd === '/home') : commands
-  const defaultSlots: (Item | undefined)[] = ['wire', 'lever', 'lamp', 'nand', 'probe', undefined, undefined, undefined]
+  const defaultSlots: (Item | undefined)[] = ['wire', 'lever', 'lamp', 'nand', 'probe', 'splitter', undefined, undefined]
   let slots = [...defaultSlots]
   let selected = 1
   let assign = 1
   view.item = 'lever'
-  let mode: 'home' | 'start' | 'play' | 'chat' | 'menu' | 'items' | 'chip' | 'port' = 'home'
+  let mode: 'home' | 'start' | 'play' | 'chat' | 'menu' | 'items' | 'chip' | 'port' | 'bus' = 'home'
   let portId: string | undefined
   let completion: { choices: string[]; index: number } | undefined
   let request = 0
@@ -131,6 +132,10 @@ function run(view: Editor, onHome: (message?: string) => void) {
     }
     if (visitChipId && !allowedCommands().some(([cmd]) => cmd === command)) {
       error('Mondo in sola visita. Usa /home per uscire.')
+      return
+    }
+    if (view.state?.path.length && ['/create-chip','/publish-chip','/unpublish-chip'].includes(command)) {
+      error('Esci dall’ispezione con Backspace.')
       return
     }
     if (args && ['/help', '/create-chip', '/pause', '/step', '/continue', '/home'].includes(command)) {
@@ -261,7 +266,7 @@ function run(view: Editor, onHome: (message?: string) => void) {
   }
 
   function renderCatalogue() {
-    const list: Item[] = ['wire', 'lever', 'lamp', 'nand', 'probe', ...(view.state?.catalogue ?? []).map(chip => chip.id)]
+    const list: Item[] = ['wire', 'lever', 'lamp', 'nand', 'probe', 'splitter', ...(view.state?.catalogue ?? []).map(chip => chip.id)]
     $('catalogue').replaceChildren(...list.map(item => {
       const button = document.createElement('button')
       button.type = 'button'
@@ -274,7 +279,9 @@ function run(view: Editor, onHome: (message?: string) => void) {
       const chip = view.catalogue.get(item)
       if (chip) {
         const info = document.createElement('small')
-        info.textContent = chip.inputs + ' ingressi · ' + chip.outputs + ' uscite'
+        const [w,,d] = dimensions(chip.inputs,chip.outputs)
+        info.textContent = w+'×'+d+' · '+chip.inputs+' in · '+chip.outputs+' out'
+        button.title = chip.ports.map(p => p.name + ' [' + p.width + ']').join(' · ')
         button.append(info)
       }
       button.onclick = () => {
@@ -301,7 +308,55 @@ function run(view: Editor, onHome: (message?: string) => void) {
     if (event.key === 'Delete') deleteInventoryItem(event)
   })
 
+  let showPorts = false
+  let cursor = 0
+  let panelsFor: typeof view.state
+  let inputs: Block[] = []
+  const readings = new Map<Block, HTMLElement>()
+  function renderPorts() {
+    const state = view.state
+    const visible = mode === 'play' && showPorts
+    if (!visible) $('inputs').hidden = $('outputs').hidden = true
+    if (!visible || !state) return
+    if (panelsFor !== state) {
+      panelsFor = state
+      readings.clear()
+      for (const kind of ['lever','lamp']) {
+        const input = kind === 'lever'
+        const ports = [...state.layout.blocks.values()].filter(b => b.kind === kind)
+        if (input) inputs = ports
+        const pane = $(input ? 'inputs' : 'outputs')
+        const title = document.createElement('header')
+        title.textContent = input ? 'Ingressi' : 'Uscite'
+        pane.replaceChildren(title)
+        for (const block of ports) {
+          const row = document.createElement('div')
+          const value = document.createElement('b')
+          row.append(block.name ?? block.id,value)
+          pane.append(row)
+          readings.set(block,value)
+        }
+        if (input && !state.path.length) {
+          const help = document.createElement('footer')
+          help.textContent = '↑ ↓ Seleziona · Invio'
+          pane.append(help)
+        }
+      }
+      cursor = Math.min(cursor, Math.max(0,inputs.length - 1))
+    }
+    $('inputs').hidden = !inputs.length
+    $('outputs').hidden = readings.size === inputs.length
+    for (const [block,field] of readings) {
+      const nets = state.contacts.get(block.id+(block.kind === 'lever' ? ':Y' : ':A'))!
+      const n = readBus(nets,state.values)
+      setText(field, display(n,nets.length,block.format,block.signed))
+      field.classList.toggle('on',n !== 0n)
+      field.parentElement!.classList.toggle('current',!state.path.length && block === inputs[cursor])
+    }
+  }
+
   function renderState() {
+    renderPorts()
     const state = view.state
     if (!state) return
     const { tick, rate, running, layout } = state
@@ -311,12 +366,15 @@ function run(view: Editor, onHome: (message?: string) => void) {
     document.documentElement.dataset.wires = String(layout.wires.size)
     document.documentElement.dataset.library = String(state.catalogue.length)
     $('simulation').hidden = mode !== 'play' && mode !== 'chat'
+    $('path').hidden = !state.path.length
+    setText($('path'),state.path.join(' › ') + ' · ⌫ Indietro')
     $('paused').hidden = running || !!visitChipId
     $('tick-rate').hidden = !!visitChipId
     setText($('tick-rate'), rate + ' tick/s')
   }
 
   function renderAim() {
+    renderPorts()
     positionFeedback()
     const aim = view.aim
     const selecting = view.chipSelection
@@ -328,6 +386,10 @@ function run(view: Editor, onHome: (message?: string) => void) {
       setText($('probe-bit'), String(probe.bit))
       setText($('probe-detail'), probe.driver + ' → ' + probe.readers +
         ' ingressi · ' + probe.branches + ' tratti' + (view.pinned ? ' · Fissata' : ''))
+    }
+    const value = (nets: number[]) => {
+      const n = readBus(nets,view.state!.values)
+      return nets.length === 1 ? String(n) : nets.length+' bit · '+n+' · '+display(n,nets.length,'HEX')+' · '+display(n,nets.length,'BIN')
     }
     let text = ''
     if (mode === 'play' && selecting) {
@@ -342,26 +404,30 @@ function run(view: Editor, onHome: (message?: string) => void) {
         ? ' · C  Filo ' + (aim!.candidate + 1) + '/' + aim!.candidates : ''
       if (target?.type === 'pin' && view.state) {
         const block = view.state.layout.blocks.get(target.block)!
-        const contact = localPins(block.kind, view.catalogue).find(p => p.id === target.pin)!
+        const contact = localPins(block, view.catalogue).find(p => p.id === target.pin)!
         const port = block.name ?? contact.name ?? contact.id
-        text = name(block.kind) + ' · ' + (contact.output ? 'Uscita ' : 'Ingresso ') + port + ' = ' + view.state.values[aim!.contact!.net]
-      } else if (target) text = 'Giunzione'
-      else if (aim?.wire) text = 'Filo · ' + view.state?.values[aim.wire.net]
+        text = name(block.kind) + ' · ' + (contact.output ? 'Uscita ' : 'Ingresso ') + port + ' = ' + value(aim!.contact!.net)
+      } else if (target) text = 'Giunzione · '+value(aim!.contact!.net)
+      else if (aim?.wire) text = 'Filo · ' + value(aim.wire.net)
       else if (aim?.cell?.block.kind === 'lever') {
-        text = (aim.cell.block.name ?? 'Leva') + ' · Q Aziona' + (visitChipId ? '' : ' · E Rinomina')
+        text = (aim.cell.block.name ?? 'Input') + ((aim.cell.block.width ?? 1) > 1 ? ' · Q Modifica' : ' · Q Aziona') + (visitChipId ? '' : ' · E Rinomina')
       } else if (aim?.cell?.block.kind === 'lamp' && view.state) {
         const block = aim.cell.block
-        text = (block.name ?? 'Lampada') + ' · ' + view.state.values[view.state.contacts.get(block.id + ':A')!] + (visitChipId ? '' : ' · E Rinomina')
-      } else if (aim?.cell?.block.kind.startsWith('chip-')) text = name(aim.cell.block.kind)
+        text = (block.name ?? 'Lampada') + ' · ' + value(view.state.contacts.get(block.id + ':A')!) + (visitChipId ? '' : ' · E Rinomina')
+      } else if (aim?.cell?.block.kind.startsWith('chip-')) text = name(aim.cell.block.kind) + ' · I Ispeziona'
       if (!text) {
         if (activeItem === 'wire') text = view.draft ? 'Clic  Fissa curva o collega · X  Annulla' : 'Clic su un pin per iniziare un filo'
         else if (activeItem === 'probe') text = 'Punta una rete · Clic per fissarla'
+        else if (activeItem === 'splitter') text = (view.merge ? 'Unisci ' : 'Dividi ')+view.parts.join('+')+' · B Configura'
+        else if (activeItem === 'lever' || activeItem === 'lamp') text = name(activeItem)+' · '+view.width+' bit · B Configura'
         else if (activeItem) text = name(activeItem) + ' · Clic  Posa · R  Ruota'
       }
       if (activeItem === 'probe' && probe) text += view.pinned ? ' · X  Libera' : ' · Clic  Fissa'
       if (view.free && activeItem !== 'wire') text += ' · Quota ' + view.layer
       text += possible
     }
+    if (view.state?.path.length && !aim?.contact && !aim?.wire && !aim?.cell?.block.kind.startsWith('chip-'))
+      text = 'Ispezione in sola lettura · I Entra · ⌫ Indietro'
     setText($('context'), text)
     $('reticle').classList.toggle('target', !!(aim?.contact || aim?.wire))
   }
@@ -372,7 +438,80 @@ function run(view: Editor, onHome: (message?: string) => void) {
     if (block?.kind === 'lever' || block?.kind === 'lamp') return block
   }
 
-  function open(next: 'menu' | 'items' | 'chip' | 'port', title?: string) {
+  function interact(action: Action) {
+    if (!preview) return send(action)
+    preview.command(action)
+    renderState()
+  }
+
+  const busForm = $<HTMLFormElement>('bus-form')
+  const field = $<HTMLInputElement>('bus-value')
+  function configure(block?: Block) {
+    const split = !block && view.item === 'splitter'
+    const width = block?.width ?? view.width
+    const merge = $<HTMLInputElement>('merge')
+    const format = $<HTMLSelectElement>('format')
+    const signed = $<HTMLInputElement>('signed')
+    merge.checked = view.merge
+    format.value = view.format
+    signed.checked = view.signed
+    $('bus-options').hidden = !!block || split
+    $('bus-direction').hidden = !split
+    $('bus-tools').hidden = !block
+    $('bus-hint').textContent = block ? width+' bit · Decimale, 0x… o 0b… · Bit 0 a destra'
+      : split ? 'Sezioni dal bit basso al bit alto, ad esempio 16+8+4+4' : 'Larghezza da 1 a 64 bit. A 1 bit usi leva e lampada.'
+    field.value = block ? String(readBus(view.state!.contacts.get(block.id+':Y')!,view.state!.values))
+      : split ? view.parts.join('+') : String(width)
+    const bits = $('bus-bits')
+    bits.replaceChildren()
+    const number = () => parseWord(field.value.trim(),width)
+    function refresh() {
+      if (!block) return
+      let n: bigint
+      try { n = number() } catch { bits.replaceChildren(); return }
+      bits.replaceChildren(...Array.from({ length: width }, (_,i) => {
+        const bit = width-1-i, mask = 1n << BigInt(bit)
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.title = 'Bit '+bit
+        button.textContent = n & mask ? '1' : '0'
+        button.onclick = () => { field.value = String(n ^ mask); refresh() }
+        return button
+      }))
+    }
+    field.oninput = refresh
+    refresh()
+    $('bus-tools').onclick = e => {
+      const step = (e.target as HTMLElement).dataset.step
+      if (step === undefined) return
+      try { field.value = step === '0' ? '0' : String(BigInt.asUintN(width, number()+BigInt(step))); refresh() }
+      catch { field.focus() }
+    }
+    busForm.onsubmit = e => {
+      e.preventDefault()
+      try {
+        if (block) interact({ type: 'set', id: block.id, value: String(number()) })
+        else if (split) {
+          const parts = field.value.split('+').map(v => widthOf(Number(v)))
+          if (parts.length < 2) throw Error('Servono almeno due sezioni.')
+          widthOf(parts.reduce((a,b) => a+b))
+          view.parts = parts
+          view.merge = merge.checked
+        } else {
+          view.width = widthOf(Number(field.value))
+          view.format = format.value as Format
+          view.signed = signed.checked
+        }
+        play()
+      } catch (error) {
+        $('menu-error').hidden = false
+        $('menu-error').textContent = (error as Error).message
+      }
+    }
+    open('bus',block?.name ?? (block ? 'Imposta valore' : split ? 'Splitter' : 'Configura bus'))
+  }
+
+  function open(next: 'menu' | 'items' | 'chip' | 'port' | 'bus', title?: string) {
     mode = next
     view.clearInput()
     view.invalidate()
@@ -382,6 +521,7 @@ function run(view: Editor, onHome: (message?: string) => void) {
     $('menu').hidden = next !== 'menu'
     $('items').hidden = next !== 'items'
     form.hidden = next !== 'chip'
+    busForm.hidden = next !== 'bus'
     portForm.hidden = next !== 'port'
     setText($('dialog-title'), title ?? (next === 'menu' ? 'Menu di gioco' : next === 'items' ? 'Inventario' : 'Nome del chip'))
     if (next === 'items') {
@@ -393,6 +533,7 @@ function run(view: Editor, onHome: (message?: string) => void) {
     renderState()
     renderChat()
     if (!dialog.open) dialog.showModal()
+    if (next === 'bus') { field.focus(); field.select() }
     if (next === 'chip') nameField.focus()
     if (next === 'port') { portField.focus(); portField.select() }
   }
@@ -496,6 +637,7 @@ function run(view: Editor, onHome: (message?: string) => void) {
   dialog.addEventListener('cancel', e => {
     e.preventDefault()
     if (chipSubmit.disabled) return
+    if (mode === 'bus') { play(); return }
     if (mode === 'chip' && view.chipSelection) {
       view.chipSelection = undefined
       play()
@@ -553,7 +695,7 @@ function run(view: Editor, onHome: (message?: string) => void) {
       openChat(e.key === '/' ? '/' : '')
       return
     }
-    if (!visitChipId && code === 'KeyE' && !e.repeat && (mode === 'items' || mode === 'menu' || active())) {
+    if (!visitChipId && !view.state?.path.length && code === 'KeyE' && !e.repeat && (mode === 'items' || mode === 'menu' || active())) {
       e.preventDefault()
       if (mode === 'items') { play(); return }
       if (active() && !view.chipSelection) {
@@ -582,6 +724,33 @@ function run(view: Editor, onHome: (message?: string) => void) {
       if (!e.repeat && code === 'Space') view.requestJump(e.timeStamp)
       return
     }
+    if (!e.repeat && code === 'KeyP') { showPorts = !showPorts; renderPorts(); return }
+    if (!view.state?.path.length && showPorts && inputs.length && ['ArrowDown','ArrowUp','Enter'].includes(code)) {
+      e.preventDefault()
+      if (code === 'Enter' && !e.repeat) {
+        const b = inputs[cursor]
+        if ((b.width ?? 1) > 1) configure(b)
+        else interact({ type: 'toggle', id:b.id })
+      } else if (code !== 'Enter') {
+        cursor = (cursor + (code === 'ArrowDown' ? 1 : -1) + inputs.length) % inputs.length
+        renderPorts()
+        readings.get(inputs[cursor])?.scrollIntoView({ block:'nearest' })
+      }
+      return
+    }
+    if (!e.repeat && code === 'KeyV') { view.overview(); return }
+    if (!e.repeat && code === 'KeyI' && !view.chipSelection) {
+      const aim = view.refresh()
+      const end = aim?.contact?.end
+      const block = end?.type === 'pin' ? view.state?.layout.blocks.get(end.block) : aim?.cell?.block
+      if (block?.kind.startsWith('chip-')) interact({ type: 'inspect', id: block.id })
+      else announce('Punta un chip.')
+      return
+    }
+    if (view.state?.path.length) {
+      if (code === 'Backspace' && !e.repeat) interact({ type: 'inspect' })
+      if (code !== 'Escape') return
+    }
     if (visitChipId && code !== 'Escape' && code !== 'KeyQ') return
     if (e.repeat && code !== 'PageUp' && code !== 'PageDown') return
     if (/^Digit[1-8]$/.test(code)) {
@@ -604,11 +773,14 @@ function run(view: Editor, onHome: (message?: string) => void) {
           else send({ type: 'rotate', id: block.id }, { pos: aim.point })
         }
         break
+      case 'KeyB':
+        if (view.item === 'lever' || view.item === 'lamp' || view.item === 'splitter') configure()
+        break
       case 'KeyQ': {
         const block = aimedPort()
         if (block?.kind !== 'lever') announce('Punta una leva.', aim?.point)
-        else if (preview) preview.toggle(block.id)
-        else send({ type: 'toggle', id: block.id }, { pos: aim?.point })
+        else if ((block.width ?? 1) > 1) configure(block)
+        else interact({ type: 'toggle', id: block.id })
         break
       }
       case 'KeyC': view.cycle(); break
@@ -641,8 +813,14 @@ function run(view: Editor, onHome: (message?: string) => void) {
       if ((mode === 'start' || mode === 'chat') && e.button === 0) play()
       return
     }
-    if (visitChipId) return
+    if (view.state?.path.length) return
     const aim = view.refresh()
+    const input = aimedPort()
+    if (!view.draft && !view.chipSelection && e.button === 2 && !e.shiftKey && input?.kind === 'lever' && (input.width ?? 1) > 1) {
+      configure(input)
+      return
+    }
+    if (visitChipId) return
     if (!aim) return
     const selection = view.chipSelection
     if (selection) {
@@ -664,7 +842,8 @@ function run(view: Editor, onHome: (message?: string) => void) {
         }
         const inputs = included.filter(block => block.kind === 'lever').length
         const outputs = included.filter(block => block.kind === 'lamp').length
-        setText($('chip-ports'), `Ingressi dalle leve ${inputs} · Uscite dalle lampade ${outputs}`)
+        const [w,,d] = dimensions(inputs,outputs)
+        setText($('chip-ports'), `${inputs} ingressi · ${outputs} uscite · ${w}×${d} blocchi`)
         nameField.value = ''
         open('chip')
       }
@@ -705,8 +884,8 @@ function run(view: Editor, onHome: (message?: string) => void) {
     if (!block) announce('Punta una superficie o attiva la posa libera con G.')
     else if (!view.valid(block)) announce('L’impronta è occupata.', [block.pos[0], block.pos[1] + 0.55, block.pos[2]])
     else {
-      const { kind, pos, rotation } = block
-      send({ type: 'place', placement: { kind, pos, rotation } }, { pos })
+      const { id, ...placement } = block
+      send({ type: 'place', placement }, { pos: block.pos })
     }
   })
   view.onAim = renderAim
@@ -724,6 +903,8 @@ function run(view: Editor, onHome: (message?: string) => void) {
     worldId = world.id
     room = connection
     mode = 'start'
+    cursor = 0
+    showPorts = !!visitChipId
     slots = visitChipId ? [] : [...defaultSlots]
     hotbar.hidden = $('inventory').hidden = $('inventory-hint').hidden = $('edit-controls').hidden = !!visitChipId
     $('visit-label').hidden = !visitChipId

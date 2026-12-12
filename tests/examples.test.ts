@@ -31,7 +31,7 @@ describe('Esempi cablati con sole NAND', () => {
       lab.sim.step()
       const bit = lab.signal(S, 'A')
       expect([lab.signal(C, 'A'), lab.signal(N, 'A')], 'tick ' + tick).toEqual([bit, bit])
-      trace.push(bit)
+      trace.push(Number(bit))
     }
     expect(trace.slice(0, 6)).toEqual([0, 1, 0, 0, 0, 0])
     expect(trace.slice(6, 11)).toEqual([0, 0, 1, 0, 0])

@@ -15,8 +15,15 @@ const cell = z.tuple([coord.int(), coord.int().nonnegative(), coord.int()])
 const point = z.tuple([coord, coord.nonnegative(), coord])
 const rotation = z.int().min(0).max(3)
 const base = { id: symbol, pos: cell, rotation: rotation.optional() }
+export const width = z.int().min(1).max(64)
+export const panel = {
+  width: width.optional(), format: z.enum(['DEC', 'HEX', 'BIN', 'LED']).optional(), signed: z.boolean().optional()
+}
+export const split = { parts: z.array(width).min(2).max(64), merge: z.boolean().optional() }
+export const word = z.union([z.int(), z.string().max(66)])
 const component = z.union([
-  z.strictObject({ ...base, kind: z.enum(['lever', 'lamp']), name: name.optional() }),
+  z.strictObject({ ...base, ...panel, kind: z.enum(['lever', 'lamp']), name: name.optional() }),
+  z.strictObject({ ...base, ...split, kind: z.literal('splitter') }),
   z.strictObject({ ...base, kind: z.literal('nand') }),
   z.strictObject({ ...base, chip: name })
 ])
@@ -48,7 +55,7 @@ export const createChip = z.strictObject({
 })
 export type CreateChip = z.infer<typeof createChip>
 
-const bits = z.record(ref, z.literal([0, 1]))
+const bits = z.record(ref, word)
 const ticks = z.int().min(0).max(100_000)
 const step = z.strictObject({
   set: bits.optional(), ticks: ticks.optional(), settle: z.boolean().optional(), pulse: ref.optional(),

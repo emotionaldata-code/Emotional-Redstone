@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { WorldUpdate } from '../src/protocol'
 import { MAX_RATE } from '../src/session'
 import { MAX_NAME_LENGTH } from '../src/world'
+import { panel, split, word } from './builder/contracts'
 import { account, sameOrigin } from './auth'
 import { findWorld, type WorldRef } from './store'
 import type { WorldInput, WorldOutput } from './world.worker'
@@ -18,8 +19,11 @@ const attachment = z.discriminatedUnion('type', [
   z.object({ type: z.literal('tap'), wire: id, segment: z.int().nonnegative(), pos: vec })
 ])
 const action = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('inspect'), id: id.optional() }),
+  z.object({ type: z.literal('set'), id, value: word }),
   z.object({ type: z.literal('place'), placement: z.object({
-    kind: z.union([z.literal(['lever', 'lamp', 'nand']), z.templateLiteral(['chip-', z.number()])]),
+    ...panel, ...split, parts: split.parts.optional(),
+    kind: z.union([z.literal(['lever', 'lamp', 'nand', 'splitter']), z.templateLiteral(['chip-', z.number()])]),
     pos: vec, rotation: z.int().optional()
   }) }),
   z.object({ type: z.literal(['remove', 'rotate', 'toggle']), id }),

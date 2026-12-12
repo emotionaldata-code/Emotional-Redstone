@@ -1,8 +1,11 @@
+import { widthOf, type Format } from './bus'
+
 export type Vec = [number, number, number]
 export type Region = [Vec, Vec]
-export type Kind = 'lever' | 'lamp' | 'nand' | `chip-${number}`
-export type Block = { id: string; kind: Kind; pos: Vec; rotation: number; name?: string }
-export type Placement = Pick<Block, 'kind' | 'pos'> & { rotation?: number }
+export type Kind = 'lever' | 'lamp' | 'nand' | 'splitter' | `chip-${number}`
+export type Settings = { width?: number; parts?: number[]; merge?: boolean; format?: Format; signed?: boolean }
+export type Block = Settings & { id: string; kind: Kind; pos: Vec; rotation: number; name?: string }
+export type Placement = Settings & Pick<Block, 'kind' | 'pos'> & { rotation?: number }
 export type PinRef = { type: 'pin'; block: string; pin: string }
 export type JunctionRef = { type: 'junction'; id: string }
 export type Endpoint = PinRef | JunctionRef
@@ -16,11 +19,11 @@ export type Layout = {
 }
 export type ChipInfo = {
   id: `chip-${number}`; name: string; inputs: number; outputs: number
-  inputNames?: string[]; outputNames?: string[]
+  ports: { name: string; width: number }[]
 }
 export type Chip = ChipInfo & { layout: Layout; inputOrder: string[]; outputOrder: string[] }
 export type Catalogue = ReadonlyMap<string, ChipInfo>
-export type Pin = { id: string; name?: string; output: boolean; offset: Vec; dir: Vec }
+export type Pin = { width: number; id: string; name?: string; output: boolean; offset: Vec; dir: Vec }
 
 export const MAX_NAME_LENGTH = 48
 
@@ -52,34 +55,56 @@ export const pin = (block: Block, id: string): PinRef => ({ type: 'pin', block: 
 export const endpointKey = (end: Endpoint) =>
   end.type === 'pin' ? end.block + ':' + end.pin : end.id
 
-const input = (id: string, z = 0): Pin => ({ id, output: false, offset: [-0.46, 0.43, z], dir: [-1, 0, 0] })
-const output = (id: string, z = 0): Pin => ({ id, output: true, offset: [0.46, 0.43, z], dir: [1, 0, 0] })
-const nativePins = {
-  lever: [output('Y')],
-  lamp: [input('A')],
-  nand: [input('A', 0.24), input('B', -0.24), output('Y')]
+export function dimensions(inputs: number, outputs: number): Vec {
+  const count = Math.max(inputs, outputs)
+  return count <= 2 ? [1, 1, 1] : [2, 1, Math.ceil(count / 2)]
 }
-const chipPins = new WeakMap<ChipInfo, Pin[]>()
 
-export function localPins(kind: Kind, catalogue: Catalogue): Pin[] {
-  if (kind === 'lever' || kind === 'lamp' || kind === 'nand') return nativePins[kind]
+type Component = Settings & { kind: Kind }
+export function sizeOf(block: Component, catalogue: Catalogue): Vec {
+  if (block.kind === 'splitter') return dimensions(1, block.parts?.length ?? 0)
+  const chip = catalogue.get(block.kind)
+  return chip ? dimensions(chip.inputs, chip.outputs) : [1, 1, 1]
+}
+
+const chipPins = new WeakMap<ChipInfo, Pin[]>()
+export function localPins(block: Component, catalogue: Catalogue): Pin[] {
+  const { kind } = block
   const chip = catalogue.get(kind)
-  if (!chip) throw Error('Componente sconosciuto.')
-  let pins = chipPins.get(chip)
-  if (!pins) {
-    pins = [
-      ...Array.from({ length: chip.inputs }, (_, i) => ({ ...input('I' + (i + 1), i), name: chip.inputNames?.[i] })),
-      ...Array.from({ length: chip.outputs }, (_, i) => ({ ...output('O' + (i + 1), i), name: chip.outputNames?.[i] }))
-    ]
-    chipPins.set(chip, pins)
+  if (chip && chipPins.has(chip)) return chipPins.get(chip)!
+  const [x, , depth] = sizeOf(block, catalogue)
+  const pin = (id: string, output: boolean, z = 0, width = 1, name?: string): Pin => ({
+    id, output, width: widthOf(width), name,
+    offset: [output ? x - 1 + 0.46 : -0.46, 0.43, z], dir: [output ? 1 : -1, 0, 0]
+  })
+  const at = (i: number, count: number) => (depth - 1) / 2 + (i - (count - 1) / 2) * 0.5
+  if (kind === 'lever') return [pin('Y', true, 0, block.width)]
+  if (kind === 'lamp') return [pin('A', false, 0, block.width)]
+  if (kind === 'nand') return [pin('A', false, 0.24), pin('B', false, -0.24), pin('Y', true)]
+  if (kind === 'splitter') {
+    const { parts = [], merge = false } = block
+    if (parts.length < 2) throw Error('Servono almeno due sezioni.')
+    let base = 0
+    const slices = parts.map((width, i) => {
+      const first = base
+      base += widthOf(width)
+      return pin('P' + i, !merge, at(i, parts.length), width, width === 1 ? String(first) : (base - 1) + '…' + first)
+    })
+    return [pin('Bus', merge, at(0, 1), base), ...slices]
   }
+  if (!chip) throw Error('Componente sconosciuto.')
+  const pins = chip.ports.map(({ name, width }, i) => {
+    const out = i >= chip.inputs
+    const index = out ? i - chip.inputs : i
+    return pin((out ? 'O' : 'I') + (index + 1), out, at(index, out ? chip.outputs : chip.inputs), width, name)
+  })
+  chipPins.set(chip, pins)
   return pins
 }
 
-export function footprint(block: Pick<Block, 'kind' | 'pos' | 'rotation'>, catalogue: Catalogue): Vec[] {
-  const chip = catalogue.get(block.kind)
-  const size = chip ? Math.max(1, chip.inputs, chip.outputs) : 1
-  return Array.from({ length: size }, (_, i) => plus(block.pos, rotate([0, 0, i], block.rotation)))
+export function footprint(block: Omit<Block, 'id'>, catalogue: Catalogue): Vec[] {
+  const [w, , d] = sizeOf(block, catalogue)
+  return Array.from({ length: w * d }, (_, i) => plus(block.pos, rotate([Math.floor(i / d), 0, i % d], block.rotation)))
 }
 
 export class OccupiedCell extends Error {
@@ -111,7 +136,7 @@ export function endpointPosition(layout: Layout, catalogue: Catalogue, end: Endp
     if (pos) return pos
   } else {
     const block = layout.blocks.get(end.block)
-    const contact = block && localPins(block.kind, catalogue).find(p => p.id === end.pin)
+    const contact = block && localPins(block, catalogue).find(p => p.id === end.pin)
     if (block && contact) return pinPosition(block, contact)
   }
   throw Error('Il contatto non esiste più.')

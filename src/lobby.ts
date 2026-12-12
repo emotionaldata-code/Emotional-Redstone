@@ -118,6 +118,14 @@ export function lobby(enter: (entry: WorldEntry) => void, available: boolean) {
     enter({ room, world })
   }
 
+  const filter = byId('chip-filter') as HTMLInputElement
+  function filterLibrary() {
+    const query = filter.value.trim().toLowerCase()
+    for (const item of byId('public-list').querySelectorAll('li'))
+      item.hidden = !item.textContent?.toLowerCase().includes(query)
+  }
+  filter.oninput = filterLibrary
+
   async function refresh(restore = false) {
     const data = await api<Home | null>('/home')
     if (!data) { signedOut(); return }
@@ -146,6 +154,7 @@ export function lobby(enter: (entry: WorldEntry) => void, available: boolean) {
       })
       return item
     }), 'Nessun chip pubblicato.')
+    filterLibrary()
     byId('world-count').textContent = String(data.worlds.length)
     byId('public-count').textContent = String(data.chips.length)
     const previous = restore ? currentVisit() : null

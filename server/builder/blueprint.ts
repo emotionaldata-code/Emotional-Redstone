@@ -24,16 +24,16 @@ export function route(layout: Layout, library: Library, graph: Graph, automatic 
   const routes = new RoutedNets(layout, library.chips, guard)
   // Reserve pin exits before routing to avoid enclosing a later wire.
   for (const block of layout.blocks.values()) {
-    for (const p of localPins(block.kind, library.chips)) {
+    for (const p of localPins(block, library.chips)) {
       const end = pin(block, p.id)
       const id = endpointKey(end)
       const lead = routes.lead(end)
-      routes.reserve([lead, lead], graph.contacts.get(id)!, id)
+      routes.reserve([lead, lead], graph.contacts.get(id)!.join(), id)
     }
   }
   function draw(w: Wire, auto: boolean) {
     guard()
-    const net = graph.wires.get(w.id)!
+    const net = graph.wires.get(w.id)!.join()
     const refs = [w.id, endpointKey(w.from), endpointKey(w.to)]
     const path = auto ? routes.automatic(w, net) : routes.wire(w)
     if (path.length < 2 || (!auto && w.bends.some(p => routes.point(p) !== p)))
@@ -83,7 +83,8 @@ export function build(lab: Lab, request: Blueprint) {
       if (ids.has(item.id) || (request.mode === 'append' && lab.layout.blocks.has(item.id)))
         fail('duplicate', 'ID duplicato.', [item.id], 'Scegli un simbolo libero.')
       const kind = 'chip' in item ? resolve(catalogue, item.chip, 'Chip').id : item.kind
-      const block = place({ kind, pos: item.pos, rotation: item.rotation })
+      const { id, ...placement } = item
+      const block = place('chip' in placement ? { kind, pos: item.pos, rotation: item.rotation } : placement)
       if ('name' in item) block.name = item.name
       ids.set(item.id, block.id)
     }
@@ -95,7 +96,7 @@ export function build(lab: Lab, request: Blueprint) {
       const symbol = ref.slice(0, dot)
       const block = blocks.get(ids.get(symbol) ?? symbol)
       if (!block || dot < 1) fail('unknown', 'Componente inesistente.', [ref], 'Usa componente.pin.')
-      const p = resolve(localPins(block.kind, library.chips), ref.slice(dot + 1), 'Pin')
+      const p = resolve(localPins(block, library.chips), ref.slice(dot + 1), 'Pin')
       if (p.output !== output) fail('direction', 'Direzione del pin incompatibile.', [ref], 'Collega uscita a ingresso.')
       return pin(block, p.id)
     }

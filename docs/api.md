@@ -99,12 +99,13 @@ riconcilia il piano prima di riprovare.
   A 0 i segnali vanno da −X a +X. Ogni quarto di giro trasforma `[x,y,z]` in `[-z,y,x]`.
 - Il catalogo riporta `id,name,inputs,outputs,dimensions,pins,nands,dependencies`.
   Le dimensioni in celle sono locali, prima della rotazione. Il chip occupa
-  `max(1,inputs,outputs)` celle lungo +Z locale. Le dipendenze sono ID diretti.
-  Ogni pin ha `id,name,output,offset,dir` e il `block` della porta interna.
+  `[1,1,1]` fino a due pin per lato, altrimenti `[2,1,ceil(max(inputs,outputs)/2)]`.
+  La larghezza in bit non modifica l’impronta. Le dipendenze sono ID diretti.
+  Ogni pin ha `id,name,width,output,offset,dir` e il `block` della porta interna.
 - Il circuito contiene `components` con `id,kind,pos,rotation,name?`, pin con
-  posizione assoluta, `net,value` e, sulle leve, `state` richiesto. `connections`
-  ha `id,from,to,bends,path,net,value`. Un estremo è `{type:"pin",block,pin}`
-  o `{type:"junction",id}`. `junctions` riporta `id,pos,net,value`.
+  posizione assoluta, `nets,width,value` e, sulle leve, `state` richiesto. `connections`
+  ha `id,from,to,bends,path,nets,width,value`. Un estremo è `{type:"pin",block,pin}`
+  o `{type:"junction",id}`. `junctions` riporta `id,pos,nets,width,value`.
   `path` è il percorso ortogonale disegnato, estremi inclusi.
 - `gates` contiene le NAND espanse con ID gerarchico e indici di rete `a,b,out`.
   `nets.count` include tutte le reti, le prime `nets.visible` sono visibili.
@@ -112,6 +113,12 @@ riconcilia il piano prima di riprovare.
 - Leva `Y`, lampada `A`, NAND `A,B → Y`, chip `I1,I2,… → O1,O2,…`.
   ID e nomi sono sensibili alle maiuscole. Gli ID hanno precedenza. Se un nome
   individua più pin, usa l'ID.
+
+## Bus da 1 a 64 bit
+
+Le porte `lever` e `lamp` accettano `width` (default 1), `format` (DEC, HEX, BIN, LED) e `signed` (visualizzazione decimale). La larghezza viene ereditata dal chip. Ogni pin, filo o giunzione espone in `nets` gli indici di rete dal bit meno significativo. Le connessioni richiedono larghezze uguali anche nelle diramazioni.
+
+Un componente `{"id":"s","kind":"splitter","pos":[4,0,0],"parts":[4,12]}` collega `Bus` da 16 bit a `P0` (bit 0–3) e `P1` (bit 4–15). Con `merge:true` le sezioni sono ingressi e Bus è l’uscita. Servono almeno due sezioni positive con somma massima 64. La connessione è diretta, senza NAND o ritardi.
 
 ## Blueprint e correzioni
 
@@ -168,16 +175,16 @@ nel gioco. Nell'API il tempo avanza solo tramite gli step.
     {"pulse":"Prepara"},{"pulse":"Avanza","snapshot":true},
     {"set":{"Reset":0},"settle":true},
     {"pulse":"Prepara"},{"pulse":"Avanza"},
-    {"read":["Q0","net:0"],"expect":{"Q0":1,"Q1":0,"Q2":0,"Q3":0}}
+    {"read":["Q","net:0"],"expect":{"Q":1}}
   ]
 }
 ```
 
 Ordine nello step, con tutti i campi facoltativi e almeno uno presente.
 
-1. `set` assegna 0 o 1 per ID o nome della leva. Senza avanzamento il pin conserva il valore precedente.
+1. `set` assegna un intero per ID o nome dell’ingresso. Per `set` ed `expect` puoi passare numeri interi sicuri o stringhe decimali, esadecimali (`0xFF`) o binarie (`0b11`). I negativi sono in complemento a due. Le letture sono senza segno e diventano stringhe decimali oltre `Number.MAX_SAFE_INTEGER`. Senza avanzamento il pin conserva il valore precedente.
 2. `ticks` avanza di N tick. `settle:true` attende la coda eventi vuota.
-3. `pulse` porta la leva a 1 e poi a 0, attendendo entrambe le propagazioni.
+3. `pulse` richiede un ingresso da un bit e lo porta a 1 e poi a 0, attendendo entrambe le propagazioni.
    Se era già alta la porta prima a 0 e attende.
 4. `read` seleziona lampade, ingressi, pin (`b4.I2`), fili (`w7`), giunzioni
    (`j6`) o reti (`net:12`). `snapshot:true` include tutte le lampade per ID.

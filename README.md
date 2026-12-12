@@ -2,7 +2,7 @@
 
 Laboratorio di logica digitale in prima persona. Collega leve, NAND e lampade, prova il circuito e salvalo come chip. Un chip può contenere altri chip.
 
-Accedi o registrati con username e password. Dalla home puoi creare, aprire ed eliminare i tuoi mondi. Ogni mondo ha un solo posto in modalità modifica, riservato al proprietario. I circuiti, lo stato della simulazione e i chip sono salvati in SQLite. L’inventario dei chip è condiviso tra i mondi del tuo account. La libreria in home raccoglie i chip pubblicati e permette di aggiungerli al proprio inventario con le dipendenze necessarie. Con **Visita** puoi esplorare in sola lettura l’ultimo salvataggio del mondo dove l’autore ha creato il chip, anche mentre ci sta giocando. Punta una leva e premi **Q** per provare il circuito. La simulazione gira nel tuo browser al tick rate del mondo, anche se l’autore lo ha lasciato in pausa. Ricaricando la pagina o rientrando in visita riparti dal salvataggio dell’autore. I chip creati prima del tracciamento del mondo d’origine si possono ancora importare.
+Accedi o registrati con username e password. Dalla home puoi creare, aprire ed eliminare i tuoi mondi. Ogni mondo ha un solo posto in modalità modifica, riservato al proprietario. I circuiti, lo stato della simulazione e i chip sono salvati in SQLite. L’inventario dei chip è condiviso tra i mondi del tuo account. La libreria in home raccoglie i chip pubblicati e permette di aggiungerli al proprio inventario con le dipendenze necessarie. Con **Visita** puoi esplorare in sola lettura l’ultimo salvataggio del mondo dove l’autore ha creato il chip, anche mentre ci sta giocando. Punta una leva e premi **Q** per provare il circuito. La simulazione gira nel tuo browser al tick rate del mondo, anche se l’autore lo ha lasciato in pausa. Ricaricando la pagina o rientrando in visita riparti dal salvataggio dell’autore.
 
 L’autore può ritirare un chip con **Ritira** nella libreria o dalla chat. Il ritiro chiude l’accesso a nuove visite e importazioni tramite quel chip. Le copie già importate restano utilizzabili. Eliminare un mondo conserva i chip e le loro pubblicazioni. In inventario, fai clic destro sul chip o selezionalo con Tab e premi Canc per eliminarlo. La conferma libera gli slot e ritira l’eventuale pubblicazione. Le istanze già posate e i circuiti che lo contengono continuano a funzionare. Puoi importare di nuovo un chip ancora pubblico.
 
@@ -16,6 +16,12 @@ npm run dev:server
 ```
 
 In un secondo terminale avvia `npm run dev` e apri [il laboratorio](http://127.0.0.1:5173/). Vite inoltra API, matchmaking e WebSocket al backend locale sulla porta 2567.
+
+## CPU e bus
+
+Il formato dei circuiti usa un database nuovo, `data/redstone-bus.sqlite`, anche in Docker. Il file precedente resta separato, inclusi gli account precedenti. In Docker esegui il comando di popolamento tramite `docker compose exec app node --import tsx scripts/build-cpu.mjs`. Per un percorso personalizzato imposta `DATABASE_PATH` su un nuovo database. Non ci sono conversioni dei mondi precedenti.
+
+Per popolare una nuova installazione, esegui una volta `node --import tsx scripts/build-cpu.mjs` dalla root. Crea un autore locale `laboratorio` con password casuale e 54 mondi pubblici visitabili. Puoi scegliere un altro autore con `REDSTONE_USER` e una password con `REDSTONE_PASSWORD`. Se il nome esiste già, lo script si ferma prima di scrivere. Per usare i circuiti registrati normalmente e scegli **Visita** nella libreria. La demo **CPU 32 bit** contiene già il programma. Premi Invio con `Abilita` selezionato e osserva `Out = 12`, `Fermo = 1`. Il programma risiede nel salvataggio del mondo, le nuove istanze del chip partono vuote.
 
 ## API REST
 
@@ -35,7 +41,12 @@ La [guida API](docs/api.md) descrive inventario, blueprint atomici, simulazioni 
 | Selezionare uno slot | 1–8 o rotella |
 | Posare un pezzo, cablare o fissare la sonda | Clic sinistro |
 | Rimuovere il bersaglio o annullare il filo in corso | Clic destro |
-| Azionare la leva puntata | Q |
+| Azionare un ingresso o immettere un valore | Q oppure clic destro sull’ingresso numerico. Maiusc + clic destro lo rimuove |
+| Configurare Input, Output o Splitter prima della posa | B |
+| Inquadrare il circuito | V |
+| Entrare nel chip puntato o tornare al livello precedente | I o Backspace |
+| Mostrare o nascondere i pannelli | P |
+| Selezionare e modificare un ingresso nei pannelli | ↑ e ↓, poi Invio |
 | Ruotare l’anteprima o il pezzo puntato | R o F |
 | Scorrere i fili sotto il mirino | C |
 | Annullare il filo in corso o liberare la sonda | X |
@@ -61,7 +72,7 @@ Scrivi il comando in chat e premi **Invio**. Usa **Tab** per completare comandi 
 
 Usa `/create-chip` e fissa il primo angolo con il clic sinistro. Muovi il mirino per estendere il volume. Il clic destro conferma e **Esc** annulla. Con **G** e **PagSu/PagGiù** puoi selezionare gli angoli a quota libera.
 
-Il chip prende le leve come ingressi e le lampade come uscite, conservando i nomi impostati con **E**. Dai un nome al chip e assegnalo a uno slot dall’inventario. Il circuito sorgente resta sul banco.
+Il chip eredita nomi e larghezze da Input e Output. A 1 bit sono leve e lampade. Fino a 64 bit puoi usare DEC, HEX, BIN o LED. Collega solo pin di pari larghezza. Lo splitter separa o unisce sezioni dal bit meno significativo, per esempio `4+4+8` per un bus a 16 bit. Dai un nome al chip e assegnalo a uno slot dall’inventario. Il circuito sorgente resta sul banco.
 
 ## Nucleo e verifica
 
@@ -125,7 +136,7 @@ In locale `docker compose up` carica anche `compose.override.yaml`, che pubblica
 ```sh
 npm ci
 npm run build
-NODE_ENV=production DATABASE_PATH=/var/lib/redstone/redstone.sqlite npm start
+NODE_ENV=production DATABASE_PATH=/var/lib/redstone/redstone-bus.sqlite npm start
 ```
 
 Il backend serve anche `dist/`. Collega un reverse proxy HTTPS alla porta 2567 con supporto WebSocket e conservazione dell’header `Host`. I cookie in produzione richiedono HTTPS. Configura `TRUST_PROXY` con l’indirizzo o la subnet del reverse proxy se vuoi usare l’IP del client per limitare i tentativi di accesso. `HOST`, `PORT` e `DATABASE_PATH` configurano ascolto e posizione del database. Usa un volume persistente se avvii il backend in un container. Questa configurazione usa una singola istanza del backend.

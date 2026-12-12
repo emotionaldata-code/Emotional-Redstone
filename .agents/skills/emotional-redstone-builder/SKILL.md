@@ -15,7 +15,7 @@ Usa la [guida API](../../../docs/api.md) per il client Node `api(path, data?)`, 
 
 ## Disposizione e scrittura
 
-Posiziona leve a sinistra, logica al centro e lampade a destra lungo X. Con rotazione 0 lascia `max(1,inputs,outputs)` celle libere da `pos` verso +Z per ciascun chip. Allinea i bit e le etichette con i pin, lascia corridoi per bus e feedback e spazio per azionare le leve. Raggruppa le destinazioni dello stesso controllo in `to:[...]`. Inizia con il routing automatico. Ispeziona `connections[].path` e usa `bends` a quote distinte per gli incroci difficili.
+Posiziona leve a sinistra, logica al centro e lampade a destra lungo X. Con rotazione 0 riserva le celle indicate da `dimensions` lungo +X e +Z. Un pin da 1 a 64 bit occupa un solo posto. Collega larghezze uguali e usa `splitter` per suddividere e unire i bus. Allinea i bit e le etichette con i pin, lascia corridoi per bus e feedback e spazio per azionare le leve. Raggruppa le destinazioni dello stesso controllo in `to:[...]`. Inizia con il routing automatico. Ispeziona `connections[].path` e usa `bends` a quote distinte per gli incroci difficili.
 
 Esempio per un nuovo banco con una NAND. Esegui i frammenti nello stesso modulo del client autenticato della guida.
 

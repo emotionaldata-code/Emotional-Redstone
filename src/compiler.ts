@@ -25,28 +25,32 @@ class Nets {
 }
 
 type Gate = { id: string; a: number; b: number; out: number }
-export type ChipSchema = {
+type Surface = {
+  contacts: Map<string, number[]>
+  wires: Map<string, number[]>
+  instances: Map<string, Int32Array>
+  ports: number
+}
+export type ChipSchema = Surface & {
   count: number
   gates: readonly Readonly<Gate>[]
   access: readonly number[]
 }
 type Gates = { a: Int32Array; b: Int32Array; outputs: Int32Array }
 type Plan = Gates & {
-  pins: Map<string, number>
+  pins: Map<string, number[]>
+  instances: Map<string, Int32Array>
   levers: Map<string, number>
   ranges: Map<string, { start: number; end: number }>
   gateIds: string[]
   ports: number
   internal: number
 }
-export type Graph = Gates & {
+export type Graph = Gates & Surface & {
   plan: Plan
   count: number
   levers: Map<string, number>
-  contacts: Map<string, number>
-  wires: Map<string, number>
   drivers: Map<number, string>
-  ports: number
   latchControl: Int32Array
   fanout: { offsets: Uint32Array; groups: Uint32Array; a: Uint32Array; b: Uint32Array }
 }
@@ -61,23 +65,29 @@ function prepare(layout: Layout, catalogue: Catalogue, schemas: ReadonlyMap<stri
   const a = new Int32Array(size)
   const b = new Int32Array(size)
   const outputs = new Int32Array(size)
-  const pins = new Map<string, number>()
+  const pins = new Map<string, number[]>()
+  const instances = new Map<string, Int32Array>()
   const levers = new Map<string, number>()
   const ranges: Plan['ranges'] = new Map()
   const gateIds: string[] = []
   let ports = 0
   let internal = 0
   const empty = new Int32Array(0)
-  for (const { id, kind } of layout.blocks.values()) {
+  for (const block of layout.blocks.values()) {
+    const { id, kind } = block
     const child = schemas.get(kind)
     const indices = child ? new Int32Array(child.count) : empty
-    const local = localPins(kind, catalogue).map((pin, i) => {
-      // A pass-through chip may expose the same net on multiple pins.
-      const net = child ? (indices[child.access[i]] ||= ++ports) : ++ports
-      pins.set(id + ':' + pin.id, net)
-      return net
+    let cursor = 0
+    const local = localPins(block, catalogue).flatMap(pin => {
+      const bits = Array.from({ length: pin.width }, () => {
+        if (child) return indices[child.access[cursor++]] ||= ++ports
+        if (kind === 'splitter' && pin.id !== 'Bus') return pins.get(id + ':Bus')![cursor++]
+        return ++ports
+      })
+      pins.set(id + ':' + pin.id, bits)
+      return bits
     })
-    if (kind === 'lever') levers.set(id, local[0])
+    if (kind === 'lever') local.forEach((net, i) => levers.set(bitId(id, i), net))
     const start = gateIds.length
     if (kind === 'nand') {
       a[start] = local[0]
@@ -85,42 +95,65 @@ function prepare(layout: Layout, catalogue: Catalogue, schemas: ReadonlyMap<stri
       outputs[start] = local[2]
       gateIds.push(id)
     } else if (child) {
+      // A nested pin can refer to an internal net in any ancestor.
+      for (let n = 0; n < indices.length; n++) indices[n] ||= --internal
+      instances.set(id, indices)
       for (const gate of child.gates) {
         const i = gateIds.length
-        a[i] = (indices[gate.a] ||= --internal)
-        b[i] = (indices[gate.b] ||= --internal)
-        outputs[i] = (indices[gate.out] ||= --internal)
+        a[i] = indices[gate.a]
+        b[i] = indices[gate.b]
+        outputs[i] = indices[gate.out]
         gateIds.push(id + '/' + gate.id)
       }
     }
     if (gateIds.length > start) ranges.set(id, { start, end: gateIds.length })
   }
-  return { pins, levers, ranges, gateIds, ports, internal: -internal, a, b, outputs }
+  return { pins, instances, levers, ranges, gateIds, ports, internal: -internal, a, b, outputs }
 }
 
+export const bitId = (id: string, bit: number) => bit ? id + '#' + bit : id
+
 function wire(layout: Layout, plan: Plan) {
-  const size = plan.ports + layout.junctions.size + 1
-  const nets = new Nets(size)
+  // Resolve widths across chains of untyped junctions before joining individual bits.
   const contacts = new Map(plan.pins)
-  const wires = new Map<string, number>()
-  let junction = plan.ports
-  for (const id of layout.junctions.keys()) contacts.set(id, ++junction)
-  for (const wire of layout.wires.values()) {
-    const from = contacts.get(endpointKey(wire.from))
-    const to = contacts.get(endpointKey(wire.to))
-    if (from === undefined || to === undefined) throw Error('Il contatto non esiste più.')
-    nets.join(from, to)
-    wires.set(wire.id, from)
+  const links = [...layout.wires.values()].map(w => [endpointKey(w.from), endpointKey(w.to), w.id])
+  const neighbours = new Map<string, string[]>()
+  for (const [a, b] of links) {
+    for (const [from, to] of [[a, b], [b, a]]) {
+      if (!layout.junctions.has(from)) continue
+      if (!neighbours.has(from)) neighbours.set(from, [])
+      neighbours.get(from)!.push(to)
+    }
   }
-  const compact = new Int32Array(size).fill(-1)
+  let size = plan.ports
+  for (const id of layout.junctions.keys()) {
+    if (contacts.has(id)) continue
+    const group = new Set([id])
+    let width = 1
+    for (const key of group) for (const other of neighbours.get(key) ?? []) {
+      if (layout.junctions.has(other)) group.add(other)
+      else width = contacts.get(other)?.length ?? width
+    }
+    const bus = Array.from({ length: width }, () => ++size)
+    for (const key of group) contacts.set(key, bus)
+  }
+  const nets = new Nets(size + 1)
+  const wires = new Map<string, number[]>()
+  for (const [a, b, id] of links) {
+    const from = contacts.get(a), to = contacts.get(b)
+    if (!from || !to) throw Error('Il contatto non esiste più.')
+    if (from.length !== to.length) throw Error('Larghezze incompatibili, ' + from.length + ' e ' + to.length + ' bit.')
+    for (let i = 0; i < from.length; i++) nets.join(from[i], to[i])
+  }
+  const compact = new Int32Array(size + 1).fill(-1)
   let ports = 0
-  for (const [id, index] of contacts) {
-    const root = nets.root(index)
+  for (let i = 1; i <= size; i++) {
+    const root = nets.root(i)
     if (compact[root] < 0) compact[root] = ports++
-    compact[index] = compact[root]
-    contacts.set(id, compact[index])
+    compact[i] = compact[root]
   }
-  for (const [id, index] of wires) wires.set(id, compact[index])
+  for (const [id, bus] of contacts) contacts.set(id, bus.map(n => compact[n]))
+  for (const [a, , id] of links) wires.set(id, contacts.get(a)!)
   const levers = new Map<string, number>()
   const drivers = new Map<number, string>()
   function drive(net: number, id: string) {
@@ -142,18 +175,19 @@ function wire(layout: Layout, plan: Plan) {
     outputs[i] = net(plan.outputs[i])
     if (outputs[i] < ports) drive(outputs[i], plan.gateIds[i])
   }
-  return { count: ports + plan.internal, ports, a, b, outputs, contacts, wires, levers, drivers }
+  const instances = new Map([...plan.instances].map(([id, bus]) => [id, bus.map(net)]))
+  return { instances, count: ports + plan.internal, ports, a, b, outputs, contacts, wires, levers, drivers }
 }
 
 export function compileChip(chip: Chip, catalogue: Catalogue, schemas: ReadonlyMap<string, ChipSchema>): ChipSchema {
   const plan = prepare(chip.layout, catalogue, schemas)
-  const { count, a, b, outputs, levers, contacts } = wire(chip.layout, plan)
+  const { count, a, b, outputs, contacts, wires, ports, instances } = wire(chip.layout, plan)
   const access = [
-    ...chip.inputOrder.map(id => levers.get(id)!),
-    ...chip.outputOrder.map(id => contacts.get(id + ':A')!)
+    ...chip.inputOrder.flatMap(id => contacts.get(id + ':Y')!),
+    ...chip.outputOrder.flatMap(id => contacts.get(id + ':A')!)
   ]
   const gates = plan.gateIds.map((id, i) => ({ id, a: a[i], b: b[i], out: outputs[i] }))
-  return { count, gates, access }
+  return { count, gates, access, contacts, wires, ports, instances }
 }
 
 // Count distinct 32-gate words per net, then fill their masks in place.

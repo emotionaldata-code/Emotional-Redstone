@@ -31,7 +31,7 @@ describe('Percorsi dei fili', () => {
     const layout = emptyLayout()
     layout.blocks.set('b', { id: 'b', kind: 'chip-1', pos: [4, 0, 0], rotation: 1 })
     const routes = new WireRoutes(layout, new Map([
-      ['chip-1', { id: 'chip-1', name: 'Test', inputs: 9, outputs: 1 }]
+      ['chip-1', { id: 'chip-1', name: 'Test', inputs: 18, outputs: 1, ports: [] }]
     ]))
     const path = routes.path([0, 0.43, -2], [], [0, 0.43, 2])
     expect(path.some(p => Math.abs(p[0]) > 4.45)).toBe(true)

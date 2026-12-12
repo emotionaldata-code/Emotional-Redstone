@@ -84,7 +84,7 @@ it('costruisce AND, latch e PC a 4 bit usando solo HTTP', async () => {
   })
   expect(await api(source)).toEqual(saved)
   const meta = await api(source + '/chips', { version: 1, name: 'AND', inputs: ['B', 'A'] }, 201)
-  expect(meta).toMatchObject({ nands: 2, dimensions: [1, 1, 2], pins: [{ name: 'B' }, { name: 'A' }, { name: 'Y' }] })
+  expect(meta).toMatchObject({ nands: 2, dimensions: [1, 1, 1], pins: [{ name: 'B' }, { name: 'A' }, { name: 'Y' }] })
   expect(await api('/chips/' + meta.id + '/test', { cases })).toMatchObject({ passed: 4 })
   expect((await api('/chips/' + meta.id)).components).toHaveLength(5)
 

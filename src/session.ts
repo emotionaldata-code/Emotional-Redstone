@@ -1,8 +1,11 @@
+import type { Word } from './bus'
 import { Lab, Library, type Edit } from './lab'
 import type { Simulation } from './simulator'
 import type { Attachment, ChipInfo, Layout, Placement, Region, Vec } from './world'
 
 export type Action =
+  | { type: 'inspect'; id?: string }
+  | { type: 'set'; id: string; value: Word }
   | { type: 'place'; placement: Placement }
   | { type: 'remove' | 'rotate' | 'toggle'; id: string }
   | { type: 'rename-port'; id: string; name: string }
@@ -17,8 +20,9 @@ export type Snapshot = Header & {
   catalogue: ChipInfo[]
   placedChips: ChipInfo[]
   layout: Layout
-  contacts: Map<string, number>
-  wires: Map<string, number>
+  path: string[]
+  contacts: Map<string, number[]>
+  wires: Map<string, number[]>
   drivers: Map<number, string>
   values: Uint8Array
   levers: Map<string, number>
@@ -37,6 +41,8 @@ export class Session {
   private running: boolean
   private rate: number
   private elapsed = 0
+  private path: string[] = []
+  private lens?: { nets: number[]; values: Uint8Array }
 
   constructor(library = new Library(), saved?: Checkpoint) {
     this.lab = new Lab(library, saved?.circuit, saved?.simulation)
@@ -57,18 +63,44 @@ export class Session {
 
   snapshot(request?: number): Snapshot {
     const { lab } = this
-    const placed = new Set([...lab.layout.blocks.values()].map(block => block.kind))
+    const { sim, library } = lab
+    let layout = lab.layout
+    let surface: Pick<typeof sim.graph, 'instances' | 'contacts' | 'wires' | 'ports'> = sim.graph
+    const path: string[] = []
+    const levels: Int32Array[] = []
+    for (const id of this.path) {
+      const kind = layout.blocks.get(id)?.kind
+      const chip = kind && library.chips.get(kind)
+      if (!chip) throw Error('Punta un chip.')
+      levels.unshift(surface.instances.get(id)!)
+      layout = chip.layout
+      surface = library.schemas.get(chip.id)!
+      path.push(chip.name)
+    }
+    const nets = levels.length ? Array.from({ length: surface.ports }, (_, i) =>
+      levels.reduce((n, indices) => indices[n], i)) : undefined
+    this.lens = nets && { nets, values: Uint8Array.from(nets, n => sim.values[n]) }
+    const placed = new Set([...layout.blocks.values()].map(block => block.kind))
     return {
-      ...this.status(request), type: 'snapshot',
-      catalogue: lab.library.list(),
-      placedChips: lab.library.list(chip => lab.library.hidden.has(chip.id) && placed.has(chip.id)),
-      layout: lab.layout, values: lab.sim.values.subarray(0, lab.sim.graph.ports),
-      contacts: lab.sim.graph.contacts, wires: lab.sim.graph.wires, drivers: lab.sim.graph.drivers, levers: lab.sim.levers
+      ...this.status(request), type: 'snapshot', path,
+      catalogue: library.list(),
+      placedChips: library.list(chip => library.hidden.has(chip.id) && placed.has(chip.id)),
+      layout, values: this.lens?.values.slice() ?? sim.values.subarray(0, sim.graph.ports),
+      contacts: surface.contacts, wires: surface.wires,
+      drivers: nets ? new Map() : sim.graph.drivers, levers: nets ? new Map() : sim.levers
     }
   }
 
   private advance(ticks: number, request?: number, budgetMs?: number): Update {
     const values = this.lab.sim.advance(ticks, budgetMs)
+    if (this.lens) {
+      const lens = this.lens
+      values.length = 0
+      lens.nets.forEach((net, i) => {
+        const bit = this.lab.sim.values[net]
+        if (lens.values[i] !== bit) values.push([i, lens.values[i] = bit])
+      })
+    }
     return { ...this.status(request), type: 'signals', values }
   }
 
@@ -86,7 +118,17 @@ export class Session {
   command({ request, action }: Command): Update {
     const { lab } = this
     try {
+      if (action.type === 'inspect') {
+        const before = this.path
+        this.path = action.id ? [...before, action.id] : before.slice(0, -1)
+        try { return this.snapshot(request) } catch (error) { this.path = before; throw error }
+      }
+      if (this.path.length && !['pause', 'step', 'continue', 'rate'].includes(action.type))
+        throw Error('Ispezione in sola lettura.')
       switch (action.type) {
+        case 'set':
+          lab.sim.set(action.id, action.value)
+          return this.snapshot(request)
         case 'place':
           if (lab.library.hidden.has(action.placement.kind)) throw Error('Chip non disponibile nell’inventario.')
           lab.place(action.placement)

@@ -140,9 +140,9 @@ export class WireRoutes {
 
   constructor(private layout: Layout, private catalogue: Catalogue, private guard?: () => void) {
     for (const block of layout.blocks.values()) {
-      // Joined chip cells form one continuous housing along the local Z axis.
+      // Joined chip cells form one continuous housing across their full footprint.
       const last = footprint(block, catalogue).at(-1)!
-      const kind = block.kind.startsWith('chip-') ? 'chip' : block.kind
+      const kind = block.kind.startsWith('chip-') || block.kind === 'splitter' ? 'chip' : block.kind
       for (const bounds of bodyBounds.get(kind)!) {
         const [min, max] = regionBounds([
           plus(block.pos, rotate(bounds.min, block.rotation)),
@@ -205,7 +205,7 @@ export class WireRoutes {
     const point = endpointPosition(this.layout, this.catalogue, end)
     if (end.type === 'junction') return [this.point(point)]
     const block = this.layout.blocks.get(end.block)!
-    const contact = localPins(block.kind, this.catalogue).find(p => p.id === end.pin)!
+    const contact = localPins(block, this.catalogue).find(p => p.id === end.pin)!
     const dir = rotate(contact.dir, block.rotation)
     const axis = dir[0] ? 0 : 2
     const lead = withCoordinate(point, axis, point[axis] + 0.04 * dir[axis])
@@ -278,8 +278,8 @@ export class WireRoutes {
 
 // Reserve the geometry actually rendered by WireRoutes. Shared segments on the
 // same electrical net are legal. Other nets need room for both wire radii.
-type Segment = Bounds & { net: number; id: string }
-function segments(points: Vec[], net: number, id: string): Segment[] {
+type Segment = Bounds & { net: string; id: string }
+function segments(points: Vec[], net: string, id: string): Segment[] {
   return points.slice(1).map((point, i) => {
     const [min, max] = regionBounds([points[i], point])
     return { min, max, net, id }
@@ -289,14 +289,14 @@ function segments(points: Vec[], net: number, id: string): Segment[] {
 export class RoutedNets extends WireRoutes {
   private reserved: Segment[] = []
 
-  reserve(points: Vec[], net: number, id: string) {
+  reserve(points: Vec[], net: string, id: string) {
     this.reserved.push(...segments(points, net, id))
   }
 
-  conflict(points: Vec[], net: number) {
+  conflict(points: Vec[], net: string) {
     for (const { min, max } of segments(points, net, '')) {
       const match = this.reserved.find(s => s.net !== net && axes.every(i =>
-        max[i] + 2 * clearance > s.min[i] && min[i] - 2 * clearance < s.max[i]))
+        max[i] + 0.11 > s.min[i] && min[i] - 0.11 < s.max[i]))
       if (match) return match.id
     }
   }
@@ -305,7 +305,7 @@ export class RoutedNets extends WireRoutes {
 
   // First try a flat route. If another net crosses it, lift just the run
   // between the two leads. Stagger the risers when a lead is already crowded.
-  automatic(wire: Wire, net: number) {
+  automatic(wire: Wire, net: string) {
     const flat = this.path(wire.from, [], wire.to)
     if (flat.length && !this.conflict(flat, net)) return flat
     const a = this.lead(wire.from)
