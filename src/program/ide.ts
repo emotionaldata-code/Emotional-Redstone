@@ -6,7 +6,7 @@ import { rates, type Action, type Update } from '../session'
 import { assemblyExample, CompileError, programSize, type Program } from './assembler'
 import { pane, type Pane } from './pane'
 import { redExample } from './red'
-import { translate, type Source } from './translate'
+import { translate, type ProgramFile } from './translate'
 import type { DebugState } from './runtime'
 import './ide.css'
 
@@ -53,10 +53,9 @@ const html = `
     <div id="memory" class="cells"></div></section>
 </div>`
 
-type FileData = Source & { name: string; input: string; text: boolean }
-type Saved = FileData & { id: string; version: number }
-const example: FileData = { name: 'Somma', language: 'red', source: redExample, input: '12 0 -5 9', text: false }
-const templates: Record<string, FileData> = {
+type Saved = ProgramFile & { id: string; version: number }
+const example: ProgramFile = { name: 'Somma', language: 'red', source: redExample, input: '12 0 -5 9', text: false }
+const templates: Record<string, ProgramFile> = {
   red: { ...example, name: '', input: '', source: 'fn main() {\n  print(42)\n}' },
   assembly: { ...example, language: 'assembly', name: '', input: '', source: 'HALT' },
   sum: example,
@@ -79,7 +78,7 @@ function parseInput(input: string, text: boolean) {
   return values
 }
 
-export function createIde(send: (action: Action) => void, close: () => void) {
+export function createIde(send: (action: Action) => void, close: () => void, demo?: ProgramFile) {
   const dialog = document.createElement('dialog')
   dialog.id = 'ide'
   dialog.setAttribute('aria-label', 'Programma la CPU')
@@ -162,7 +161,8 @@ export function createIde(send: (action: Action) => void, close: () => void) {
     mark()
   }
   function list() {
-    files.replaceChildren(new Option('Nuovo · Red', 'red'), new Option('Nuovo · Assembly', 'assembly'),
+    files.replaceChildren(...(demo ? [new Option(demo.name, 'demo')] : []),
+      new Option('Nuovo · Red', 'red'), new Option('Nuovo · Assembly', 'assembly'),
       new Option('Somma · Red', 'sum'), new Option('Somma · Assembly', 'asmSum'),
       new Option(templates.decimal.name, 'decimal'), new Option(templates.wide.name, 'wide'),
       ...saved.map(f => new Option(f.name, f.id)))
@@ -173,7 +173,7 @@ export function createIde(send: (action: Action) => void, close: () => void) {
   function open(id: string) {
     selected = id
     current = saved.find(f => f.id === id)
-    const file = current ?? templates[id]
+    const file = id === 'demo' && demo ? demo : current ?? templates[id]
     const generated = file.language === 'red'
     el('generated').textContent = generated ? 'Generato' : 'Sorgente'
     assembly?.destroy()
@@ -197,7 +197,7 @@ export function createIde(send: (action: Action) => void, close: () => void) {
   stdin.oninput = format.onchange = () => { changed(); stop() }
   el('save').onclick = async () => {
     if (!filename.value.trim()) { filename.focus(); return notice('Scegli un nome.', true) }
-    const body: FileData = { language: source === red ? 'red' : 'assembly', name: filename.value.trim(), source: source.value, input: stdin.value, text: !!format.selectedIndex }
+    const body: ProgramFile = { language: source === red ? 'red' : 'assembly', name: filename.value.trim(), source: source.value, input: stdin.value, text: !!format.selectedIndex }
     files.disabled = el('save').disabled = el('remove').disabled = true
     try {
       const file = await api<Saved>(current ? '/programs/' + current.id : '/programs', 'POST',
@@ -217,7 +217,7 @@ export function createIde(send: (action: Action) => void, close: () => void) {
     try {
       await api('/programs/' + current.id + '/delete', 'POST', { version: current.version })
       saved = saved.filter(f => f.id !== current!.id)
-      open('sum')
+      open(demo ? 'demo' : 'sum')
     } catch (error) { fail(error) }
     finally { files.disabled = el('save').disabled = false; el('remove').disabled = !current }
   }
@@ -330,7 +330,7 @@ export function createIde(send: (action: Action) => void, close: () => void) {
     lastRender = performance.now()
     render()
   }
-  open('sum')
+  open(demo ? 'demo' : 'sum')
   api<Saved[]>('/programs').then(data => { saved = data; list() }).catch(fail)
   return {
     show() { dialog.showModal(); render(); source.focus() },

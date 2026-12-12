@@ -78,6 +78,7 @@ export const markup = `
 <div id="start" hidden>
   <h2 id="world-title"></h2>
   <button id="enter" type="button" disabled>Entra nel mondo</button>
+  <button id="start-program" type="button" hidden>Apri programma</button>
   <button id="start-controls" type="button">Comandi</button>
   <button id="start-back" class="text-button" type="button">Torna alla home</button>
   <p>WASD per muoverti · Mouse per guardare</p>

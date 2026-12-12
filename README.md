@@ -158,6 +158,10 @@ Con `node --import tsx scripts/benchmark-cpu.mjs` provi i quattro profili su una
 
 ## Programmare la CPU
 
+Per provare [Dusty Shed](examples/dusty-shed.red), scegli **AoC 01 · Dusty Shed → Visita → Apri programma → Esegui**. Con `7 3 12 7 5 3 7 12 3 7` il prodotto dei tre ID più frequenti è `252`. Puoi cambiare **Input** con altri ID da 0 a 999 ed eseguire di nuovo. Ogni `read()` consuma un numero. Alla prima lettura oltre la fine restituisce zero e `eof()` diventa vero. Ogni `print(x)` aggiunge una riga in **Output** e aggiorna il display **Out**.
+
+Per pubblicare questa demo su una nuova installazione, dopo `build-cpu.mjs` esegui `node --import tsx scripts/publish-dusty.mjs` con lo stesso `REDSTONE_USER`. Lo script verifica il risultato sulla CPU e crea un mondo separato.
+
 Dalla libreria scegli **Visita CPU 32 bit**, entra e premi **L** oppure invia `/program`. Puoi anche aprire il tuo mondo CPU. Seleziona **Normale** e premi **Esegui** (Ctrl+Invio). L'esempio legge `12 0 -5 9` fino a EOF, stampa `16` e termina. Scrivi in [Red](docs/red.md) e scegli **Affianca** per seguire [assembly](docs/assembly.md) e codice macchina in tempo reale. Un clic su una riga evidenzia le istruzioni corrispondenti. L’assembly generato è in sola lettura. Per scriverlo a mano seleziona **Nuovo · Assembly**. Il menu contiene anche esempi di conversione decimale e aritmetica a 64 bit su due parole.
 
 La console accetta numeri separati da spazi, righe o virgole, oppure testo Unicode, anche da file. Massimo 65.536 parole in ingresso, in uscita vedi le ultime 1.024.

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { Lab } from '../src/lab'
+import { packVisit } from '../src/protocol'
 import { WireRoutes } from '../src/routing'
 import { DEFAULT_RATE, MAX_RATE, Session, type Action } from '../src/session'
+import { startVisit } from '../src/visit'
 import { pin, footprint, key, localPins, pinPosition, type Vec } from '../src/world'
 
 const at = (x: number, z = 0): Vec => [x, 0, z]
@@ -144,6 +146,17 @@ describe('Geometria e reti esplicite', () => {
 })
 
 describe('Sessione', () => {
+  it('conserva sorgente e input della demo nel salvataggio e in visita', () => {
+    const demo = { name: 'Eco', language: 'red' as const, source: 'fn main() { print(read()) }', input: '42', text: false }
+    const session = new Session(undefined, { ...new Session().checkpoint(), demo })
+    const restored = new Session(undefined, session.checkpoint())
+    const preview = packVisit({ id: '1', name: 'Esempio' }, restored)
+    const received: unknown[] = []
+    startVisit(preview, update => { if (update.type === 'snapshot') received.push(update.demo) })
+    expect(received).toEqual([demo])
+    expect(new Session().snapshot().demo).toBeUndefined()
+  })
+
   it('avanza a riposo alla frequenza richiesta e rispetta quella dei vecchi mondi', () => {
     const session = new Session()
     expect(session.frame(25)).toMatchObject({ tick: DEFAULT_RATE / 40 })

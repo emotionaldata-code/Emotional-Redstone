@@ -14,7 +14,7 @@ export function startVisit(preview: WorldPreview, receive: (update: Update) => v
   for (const chip of preview.chips) keys.set(chip.id, library.create(chip.name, unpack(chip.layout), false).id)
   const session = new Session(library, {
     circuit: { layout: unpack(preview.layout), serial: 0 },
-    simulation: preview.simulation, rate: preview.rate, running: true
+    demo: preview.demo, simulation: preview.simulation, rate: preview.rate, running: true
   })
   function show(update?: Update) {
     if (update?.type === 'snapshot') update.values = update.values.slice()

@@ -48,7 +48,7 @@ export function packVisit(world: WorldInfo, session: Session) {
   }
   const chips = [...lab.library.chips.values()].filter(chip => placed.has(chip.id))
     .map(({ id, name, layout }) => ({ id, name, layout: packLayout(layout) }))
-  return { world, layout: packLayout(lab.layout), chips, simulation: lab.sim.checkpoint(), rate: session.status().rate }
+  return { world, demo: session.demo, layout: packLayout(lab.layout), chips, simulation: lab.sim.checkpoint(), rate: session.status().rate }
 }
 
 export type WorldPreview = ReturnType<typeof packVisit>

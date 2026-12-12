@@ -612,6 +612,7 @@ function run(view: Editor, onHome: (message?: string) => void) {
   async function program() {
     const id = worldId
     mode = 'program'
+    start.hidden = true
     view.clearInput()
     document.exitPointerLock()
     renderState()
@@ -620,7 +621,7 @@ function run(view: Editor, onHome: (message?: string) => void) {
       const { createIde } = await import('./program/ide')
       if (id !== worldId || mode !== 'program') return
       if (!ide) {
-        ide = createIde(send, play)
+        ide = createIde(send, play, view.state?.demo)
         ide.update(view.state!)
       }
       ide.show()
@@ -661,6 +662,7 @@ function run(view: Editor, onHome: (message?: string) => void) {
     }
     if (update.type === 'snapshot') {
       view.setState(update)
+      $('start-program').hidden = !update.cpu || !update.demo
       const removed = (item: Item | undefined) => item && !(item in names) && !update.catalogue.some(chip => chip.id === item)
       if (slots.some(removed)) {
         slots = slots.map(item => removed(item) ? undefined : item)
@@ -709,6 +711,7 @@ function run(view: Editor, onHome: (message?: string) => void) {
   }
 
   enter.onclick = play
+  $('start-program').onclick = program
   $('start-back').onclick = $('menu-home').onclick = () => { void leaveWorld() }
   $('resume').onclick = play
   $('inventory-done').onclick = play
@@ -1047,6 +1050,7 @@ function run(view: Editor, onHome: (message?: string) => void) {
     if (visitChipId) view.item = undefined
     else switchSlot(1)
     enter.disabled = true
+    $('start-program').hidden = true
     setText(enter, restoring ? 'Riprendi' : visitChipId ? 'Inizia visita' : 'Entra nel mondo')
     setText($('world-title'), world.name)
     $('hud').hidden = start.hidden = false

@@ -14,6 +14,7 @@ COPY --from=build /app/dist ./dist
 COPY package.json ./
 COPY server ./server
 COPY scripts ./scripts
+COPY examples ./examples
 COPY src ./src
 COPY migrations ./migrations
 RUN install -d -o node -g node /app/data

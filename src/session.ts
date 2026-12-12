@@ -1,6 +1,7 @@
 import type { Word } from './bus'
 import { Lab, Library, type Edit } from './lab'
 import { isCpu, Runtime, type DebugState, type Step } from './program/runtime'
+import type { ProgramFile } from './program/translate'
 import type { Simulation, Simulator } from './simulator'
 import type { Attachment, ChipInfo, Layout, Placement, Region, Vec } from './world'
 
@@ -21,6 +22,7 @@ type Header = { effective: number; tick: number; running: boolean; rate: number;
 export type Snapshot = Header & {
   type: 'snapshot'
   cpu: boolean
+  demo?: ProgramFile
   catalogue: ChipInfo[]
   placedChips: ChipInfo[]
   layout: Layout
@@ -39,10 +41,11 @@ export type Update = Snapshot | (Header & (
 export const DEFAULT_RATE = 10_000
 export const MAX_RATE = 1_000_000
 export const rates = { debug: 2_000, normale: 50_000, veloce: 100_000, turbo: MAX_RATE }
-export type Checkpoint = { circuit: Edit; simulation: Simulation; running: boolean; rate: number }
+export type Checkpoint = { demo?: ProgramFile; circuit: Edit; simulation: Simulation; running: boolean; rate: number }
 
 export class Session {
   readonly lab: Lab
+  readonly demo?: ProgramFile
   private running: boolean
   private rate: number
   private elapsed = 0
@@ -54,6 +57,7 @@ export class Session {
   private debug?: { runtime: Runtime; original: Simulator; ramStart: number; outputStart: number }
 
   constructor(library = new Library(), saved?: Checkpoint) {
+    this.demo = saved?.demo
     this.lab = new Lab(library, saved?.circuit, saved?.simulation)
     this.running = saved?.running ?? true
     this.rate = saved?.rate ?? DEFAULT_RATE
@@ -61,7 +65,7 @@ export class Session {
 
   checkpoint(): Checkpoint {
     return {
-      circuit: this.lab.checkpoint(), simulation: (this.debug?.original ?? this.lab.sim).checkpoint(),
+      demo: this.demo, circuit: this.lab.checkpoint(), simulation: (this.debug?.original ?? this.lab.sim).checkpoint(),
       running: this.running, rate: this.rate
     }
   }
@@ -100,7 +104,7 @@ export class Session {
     this.lens = nets && { nets, values: Uint8Array.from(nets, n => sim.values[n]) }
     const placed = new Set([...layout.blocks.values()].map(block => block.kind))
     return {
-      ...this.status(request), type: 'snapshot', path, cpu: !nets && isCpu(lab),
+      ...this.status(request), type: 'snapshot', path, demo: this.demo, cpu: !nets && isCpu(lab),
       catalogue: library.list(),
       placedChips: library.list(chip => library.hidden.has(chip.id) && placed.has(chip.id)),
       layout, values: this.lens?.values.slice() ?? sim.values.subarray(0, sim.graph.ports),
