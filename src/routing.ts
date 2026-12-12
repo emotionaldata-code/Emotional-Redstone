@@ -1,12 +1,15 @@
 import { partsFor, type Part } from './assets'
 import {
-  endpointPosition, footprint, key, localPins, plus, rotate,
+  endpointPosition, footprint, key, localPins, plus, regionBounds, rotate,
   type Catalogue, type Endpoint, type Layout, type Vec, type Wire
 } from './world'
 
 type Bounds = { min: Vec; max: Vec }
 const clearance = 0.026
-const axes = [0, 2, 1]
+const horizontal = [0, 2]
+const axes = [...horizontal, 1]
+const flatOrders = [[0, 2], [2, 0]]
+const zFirst = [flatOrders[1], flatOrders[0]]
 const orders = [[0, 2, 1], [2, 0, 1], [0, 1, 2], [2, 1, 0], [1, 0, 2], [1, 2, 0]]
 const distances = (a: Vec, b: Vec) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2])
 
@@ -26,8 +29,8 @@ function partBounds(parts: Part[]): Bounds {
 }
 
 const bodyBounds = new Map<string, Bounds[]>()
-for (const kind of ['lever', 'lamp', 'nand', 'chip', 'joined chip']) {
-  const parts = partsFor(kind, false, kind === 'joined chip')
+for (const kind of ['lever', 'lamp', 'nand', 'chip']) {
+  const parts = partsFor(kind, false)
   const moving = kind === 'lever' ? [...parts, ...partsFor(kind, true)].filter(p => p.tilt !== undefined) : []
   bodyBounds.set(kind, [partBounds(parts.filter(p => p.tilt === undefined)), ...moving.map(part => partBounds([part]))])
 }
@@ -38,44 +41,142 @@ const withCoordinate = (point: Vec, axis: number, value: number): Vec => {
   return result
 }
 
-type Node = { point: Vec; axis: number; cost: number; score: number; previous?: Node }
+const bucket = (v: number) => Math.floor((v + 0.5) / 4)
+
+function* bucketKeys([x0, y0, z0]: number[], [x1, y1, z1]: number[]) {
+  for (let x = x0; x <= x1; x++) {
+    for (let y = y0; y <= y1; y++) {
+      for (let z = z0; z <= z1; z++) yield key([x, y, z])
+    }
+  }
+}
+
+function clearSegment(obstacles: Bounds[], a: Vec, b: Vec, axis: number) {
+  const low = Math.min(a[axis], b[axis])
+  const high = Math.max(a[axis], b[axis])
+  return !obstacles.some(({ min, max }) => {
+    if (high <= min[axis] || low >= max[axis]) return false
+    return axes.every(i => i === axis || (a[i] > min[i] && a[i] < max[i]))
+  })
+}
+
+function direct(obstacles: Bounds[], start: Vec, end: Vec, flat = flatOrders): Vec[] | undefined {
+  for (const order of start[1] === end[1] ? flat : orders) {
+    const path = [start]
+    let point = start
+    for (const axis of order) {
+      if (point[axis] === end[axis]) continue
+      const next = withCoordinate(point, axis, end[axis])
+      if (!clearSegment(obstacles, point, next, axis)) break
+      path.push(next)
+      point = next
+    }
+    if (distances(point, end) === 0) return path
+  }
+}
+
+// Prefer a single parallel run one grid step beyond the cell edge, clear of the pins.
+function bypass(obstacles: Bounds[], start: Vec, end: Vec) {
+  if (start[1] !== end[1]) return
+  for (const axis of horizontal) {
+    const row = Math.round(start[axis])
+    if (row !== Math.round(end[axis])) continue
+    const sign = start[axis] + end[axis] > 2 * row ? 1 : -1
+    for (const offset of [0.625, -0.625, 0.5, -0.5]) {
+      const lane = row + sign * offset
+      const a = withCoordinate(start, axis, lane)
+      const b = withCoordinate(end, axis, lane)
+      if (clearSegment(obstacles, start, a, axis) && clearSegment(obstacles, a, b, 2 - axis) &&
+          clearSegment(obstacles, b, end, axis)) return [start, a, b, end]
+    }
+  }
+}
+
+// Only turn at local obstacle faces. Height may change once, to the requested level.
+function detour(obstacles: Bounds[], start: Vec, end: Vec, min: Vec, max: Vec): Vec[] | undefined {
+  const tracks = axes.map(axis => {
+    const values = new Set([start[axis], end[axis]])
+    if (axis !== 1) {
+      for (const box of obstacles) {
+        if (box.min[axis] >= min[axis]) values.add(box.min[axis])
+        if (box.max[axis] <= max[axis]) values.add(box.max[axis])
+      }
+    }
+    return [...values].sort((a, b) => a - b)
+  })
+  // Breadth first, stopping as soon as the remaining stretch is unobstructed.
+  const queue = [start]
+  const previous = new Map<string, Vec | undefined>([[key(start), undefined]])
+  for (const point of queue) {
+    for (const [i, axis] of axes.entries()) {
+      if (axis === 1 && point[1] === end[1]) continue
+      const values = tracks[i]
+      const index = values.indexOf(point[axis])
+      const step = end[axis] > point[axis] ? 1 : -1
+      for (const value of [values[index + step], values[index - step]]) {
+        if (value === undefined) continue
+        const next = withCoordinate(point, axis, value)
+        const id = key(next)
+        if (previous.has(id) || !clearSegment(obstacles, point, next, axis)) continue
+        const tail = direct(obstacles, next, end)
+        if (tail) {
+          const path: Vec[] = []
+          for (let p: Vec | undefined = point; p; p = previous.get(key(p))) path.push(p)
+          return path.reverse().concat(tail)
+        }
+        previous.set(id, point)
+        queue.push(next)
+      }
+    }
+  }
+}
 
 export class WireRoutes {
   private readonly obstacles: Bounds[] = []
+  private readonly buckets = new Map<string, Bounds[]>()
   private readonly cache = new Map<Wire, Vec[]>()
-  private tracks?: number[][]
+  private readonly fixedLegs = new WeakMap<Vec, { path: Vec[]; turn: boolean }>()
 
   constructor(private layout: Layout, private catalogue: Catalogue) {
     for (const block of layout.blocks.values()) {
-      const cells = footprint(block, catalogue)
-      for (const [index, cell] of cells.entries()) {
-        const kind = block.kind.startsWith('chip-') ? (index < cells.length - 1 ? 'joined chip' : 'chip') : block.kind
-        for (const bounds of bodyBounds.get(kind)!) {
-          const a = plus(cell, rotate(bounds.min, block.rotation))
-          const b = plus(cell, rotate(bounds.max, block.rotation))
-          this.obstacles.push({
-            min: [Math.min(a[0], b[0]), a[1], Math.min(a[2], b[2])],
-            max: [Math.max(a[0], b[0]), b[1], Math.max(a[2], b[2])]
-          })
+      // Joined chip cells form one continuous housing along the local Z axis.
+      const last = footprint(block, catalogue).at(-1)!
+      const kind = block.kind.startsWith('chip-') ? 'chip' : block.kind
+      for (const bounds of bodyBounds.get(kind)!) {
+        const [min, max] = regionBounds([
+          plus(block.pos, rotate(bounds.min, block.rotation)),
+          plus(last, rotate(bounds.max, block.rotation))
+        ])
+        const box = { min, max }
+        this.obstacles.push(box)
+        for (const id of bucketKeys(min.map(bucket), max.map(bucket))) {
+          const list = this.buckets.get(id)
+          if (list) list.push(box)
+          else this.buckets.set(id, [box])
         }
       }
     }
   }
 
-  private clearSegment(a: Vec, b: Vec, axis: number) {
-    const low = Math.min(a[axis], b[axis])
-    const high = Math.max(a[axis], b[axis])
-    return !this.obstacles.some(({ min, max }) => {
-      if (high <= min[axis] || low >= max[axis]) return false
-      return axes.every(i => i === axis || (a[i] > min[i] && a[i] < max[i]))
-    })
+  private nearby(min: Vec, max: Vec) {
+    const low = min.map(bucket)
+    const high = max.map(bucket)
+    const count = high.reduce((n, v, i) => n * (v - low[i] + 1), 1)
+    if (count === 1) return this.buckets.get(low.join(',')) ?? []
+    if (count >= this.buckets.size) return this.obstacles
+    const boxes = new Set<Bounds>()
+    for (const id of bucketKeys(low, high)) {
+      const list = this.buckets.get(id)
+      if (list) for (const box of list) boxes.add(box)
+    }
+    return [...boxes]
   }
 
   private exit(point: Vec, axis: number, sign: number): Vec {
     let result = point
     while (true) {
       let next = result[axis]
-      for (const { min, max } of this.obstacles) {
+      for (const { min, max } of this.nearby(result, result)) {
         if (axes.every(i => result[i] > min[i] && result[i] < max[i])) {
           next = sign > 0 ? Math.max(next, max[axis]) : Math.min(next, min[axis])
         }
@@ -89,10 +190,10 @@ export class WireRoutes {
     const start = point[1] >= clearance ? point : withCoordinate(point, 1, clearance)
     let best = this.exit(start, 0, -1)
     if (best === start) return start
-    for (const axis of axes) {
+    for (const axis of horizontal) {
       for (const sign of [-1, 1]) {
         const candidate = this.exit(start, axis, sign)
-        if (candidate[1] >= clearance && distances(start, candidate) < distances(start, best)) best = candidate
+        if (distances(start, candidate) < distances(start, best)) best = candidate
       }
     }
     return best
@@ -108,66 +209,21 @@ export class WireRoutes {
     const axis = dir[0] ? 0 : 2
     const lead = withCoordinate(point, axis, point[axis] + 0.04 * dir[axis])
     const exit = this.exit(point, axis, dir[axis])
-    return [this.clearSegment(exit, lead, axis) ? lead : exit, point]
+    const [min, max] = regionBounds([exit, lead])
+    return [clearSegment(this.nearby(min, max), exit, lead, axis) ? lead : exit, point]
   }
 
-  private leg(start: Vec, end: Vec): Vec[] | undefined {
-    // Try the shortest right-angle routes before exploring obstacle faces.
-    for (const order of orders) {
-      const path = [start]
-      let point = start
-      for (const axis of order) {
-        if (point[axis] === end[axis]) continue
-        const next = withCoordinate(point, axis, end[axis])
-        if (!this.clearSegment(point, next, axis)) break
-        path.push(next)
-        point = next
-      }
-      if (distances(point, end) === 0) return path
-    }
-    return this.detour(start, end)
-  }
-
-  private detour(start: Vec, end: Vec): Vec[] | undefined {
-    // A rectilinear path can turn at an endpoint coordinate or at an obstacle face.
-    this.tracks ??= [0, 1, 2].map(axis => [...new Set(this.obstacles.flatMap(({ min, max }) =>
-      [min[axis], max[axis]]).filter(value => axis !== 1 || value >= clearance))])
-    const tracks = this.tracks.map((values, axis) => [...new Set([
-      ...values, start[axis], end[axis], ...(axis === 1 ? [clearance] : [])
-    ])].sort((a, b) => a - b))
-    const indices = tracks.map(values => new Map(values.map((value, i) => [value, i])))
-    const first = { point: start, axis: -1, cost: 0, score: distances(start, end) }
-    const pending = new Map<string, Node>([[key(start), first]])
-    const costs = new Map<string, number>([[key(start), 0]])
-    while (pending.size) {
-      let current: Node | undefined
-      let id = ''
-      for (const [candidate, node] of pending) {
-        if (!current || node.score < current.score || (node.score === current.score && node.cost > current.cost)) {
-          current = node
-          id = candidate
-        }
-      }
-      pending.delete(id)
-      const { point, axis: previousAxis, cost } = current!
-      if (distances(point, end) === 0) {
-        const path: Vec[] = []
-        for (let node = current; node; node = node.previous) path.push(node.point)
-        return path.reverse()
-      }
-      for (const axis of axes) {
-        const i = indices[axis].get(point[axis])!
-        for (const value of [tracks[axis][i - 1], tracks[axis][i + 1]]) {
-          if (value === undefined) continue
-          const next = withCoordinate(point, axis, value)
-          const id = key(next) + '/' + axis
-          const distance = Math.abs(value - point[axis])
-          const total = cost + distance + (previousAxis !== -1 && previousAxis !== axis ? 0.15 : 0)
-          if (total >= (costs.get(id) ?? Infinity) || !this.clearSegment(point, next, axis)) continue
-          costs.set(id, total)
-          pending.set(id, { point: next, axis, cost: total, score: total + distances(next, end), previous: current })
-        }
-      }
+  private leg(start: Vec, end: Vec, turn: boolean): Vec[] | undefined {
+    // Grow the window only if a long obstacle cuts across it (e.g. a multi-cell chip).
+    const [low, high] = regionBounds([start, end])
+    for (let margin = 1.25; ; margin *= 2) {
+      const min: Vec = [low[0] - margin, low[1], low[2] - margin]
+      const max: Vec = [high[0] + margin, high[1], high[2] + margin]
+      const obstacles = this.nearby(min, max).filter(box =>
+        axes.every(i => box.min[i] < max[i] && box.max[i] > min[i]))
+      const path = direct(obstacles, start, end, turn ? zFirst : flatOrders) ??
+        bypass(obstacles, start, end) ?? detour(obstacles, start, end, min, max)
+      if (path || !obstacles.some(box => horizontal.some(i => box.min[i] < min[i] || box.max[i] > max[i]))) return path
     }
   }
 
@@ -187,10 +243,21 @@ export class WireRoutes {
     if (startPin) append(startPin)
     append(start)
     let previous = start
-    for (const target of [...bends.map(point => this.point(point)), end]) {
-      const leg = this.leg(previous, target)
-      if (!leg) return []
-      for (const point of leg.slice(1)) append(point)
+    // While aiming, reuse the stretches ending at already placed bends.
+    for (let i = 0; i <= bends.length; i++) {
+      const bend = bends[i]
+      const target = bend ? this.point(bend) : end
+      // Prefer Z first when X would double back over the last fixed segment.
+      const before = points.at(-2)
+      const turn = !!before && (previous[0] - before[0]) * (target[0] - previous[0]) < 0
+      const cached = bend && this.fixedLegs.get(bend)
+      let leg = cached?.path
+      if (!leg || cached?.turn !== turn || distances(leg[0], previous) || distances(leg.at(-1)!, target)) {
+        leg = this.leg(previous, target, turn)
+        if (!leg) return []
+        if (bend) this.fixedLegs.set(bend, { path: leg, turn })
+      }
+      for (let j = 1; j < leg.length; j++) append(leg[j])
       previous = target
     }
     if (endPin) append(endPin)

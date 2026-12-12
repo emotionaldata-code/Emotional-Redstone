@@ -1,4 +1,5 @@
 export type Vec = [number, number, number]
+export type Region = [Vec, Vec]
 export type Kind = 'lever' | 'lamp' | 'nand' | `chip-${number}`
 export type Block = { id: string; kind: Kind; pos: Vec; rotation: number; name?: string }
 export type Placement = Pick<Block, 'kind' | 'pos'> & { rotation?: number }
@@ -27,6 +28,12 @@ export const emptyLayout = (): Layout => ({
   blocks: new Map(), wires: new Map(), junctions: new Map()
 })
 export const key = (v: Vec) => v.join(',')
+export function regionBounds([a, b]: Region): Region {
+  return [
+    [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])],
+    [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])]
+  ]
+}
 export const plus = (a: Vec, b: Vec): Vec => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 export const lengthSquared = (a: Vec, b: Vec) =>
   (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2

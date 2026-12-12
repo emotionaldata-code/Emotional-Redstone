@@ -265,7 +265,8 @@ async function eightWires(g) {
   const blocks = await count('blocks')
   await place(4, [-2, 0, 3])
   await press('5')
-  await target('wire', 'w20', [-2, 0.65, 3])
+  // Sample the lateral detour away from the rotated NAND output.
+  await target('wire', 'w20', [-1.25, 0.43, 2.375])
   await click()
   assert.equal(await page.locator('#probe-bit').textContent(), '1')
   await target('block', '-2,0,3', [-2, 0.53, 3.2])

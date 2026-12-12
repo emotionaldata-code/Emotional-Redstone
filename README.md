@@ -62,6 +62,10 @@ LAB_URL=http://127.0.0.1:5173/ npm run test:browser
 
 Lo script usa mouse catturato, tastiera e menu reali. Costruisce e prova il primo chip e una sua copia annidata, verifica il ripristino del banco, prova otto fili paralleli con scavalcamento e diramazione e controlla l’isolamento tra contesti e il reset della pagina. Blocca le richieste a origini esterne. Con `LAB_SCREENSHOT=/tmp/rete.png` cattura la rete con la sonda fissata.
 
+## Benchmark dei fili
+
+Con `node scripts/benchmark-routing.mjs` misuri il calcolo del percorso tra due pin distanti cinque celle, con quattro NAND in mezzo. La prova aumenta il numero di blocchi circostanti e riporta la mediana di cinque serie da 100 percorsi. Sono esclusi la costruzione dell’indice e il rendering WebGL.
+
 ## Benchmark del motore
 
 ```sh
