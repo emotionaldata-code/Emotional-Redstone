@@ -1,8 +1,10 @@
 import { parentPort, Worker } from 'node:worker_threads'
 import { importChip, sqlite, visitChip } from './store'
+import { handle, type Job as BuilderJob, type Reply } from './builder/service'
 
-type Job = { type: 'visit'; id: number } | { type: 'import'; id: number; owner: number }
-type Result = string | boolean | undefined
+type LibraryJob = { type: 'visit'; id: number } | { type: 'import'; id: number; owner: number }
+type Job = LibraryJob | BuilderJob
+type Result = string | boolean | undefined | Reply
 
 // Imports and previews can compile an entire library. Share one worker for
 // these short-lived operations, including JSON encoding of large previews.
@@ -14,7 +16,8 @@ if (parentPort) {
       port.close()
       return
     }
-    const result = job.type === 'visit' ? JSON.stringify(visitChip(job.id)) : importChip(job.owner, job.id)
+    const result = job.type === 'builder' ? handle(job)
+      : job.type === 'visit' ? JSON.stringify(visitChip(job.id)) : importChip(job.owner, job.id)
     port.postMessage(result)
   })
 }
@@ -22,7 +25,11 @@ if (parentPort) {
 let worker: Worker | undefined
 const pending: { resolve: (value: Result) => void; reject: (error: Error) => void }[] = []
 
+export function libraryJob(job: BuilderJob): Promise<Reply>
+export function libraryJob(job: LibraryJob): Promise<string | boolean | undefined>
 export function libraryJob(job: Job): Promise<Result> {
+  if (job.type === 'builder' && pending.length >= 16)
+    return Promise.resolve({ status: 429, json: JSON.stringify({ message: 'Coda piena.' }) })
   if (!worker) {
     worker = new Worker(new URL(import.meta.url), { execArgv: ['--import', 'tsx'] })
     // Synchronous jobs produce exactly one reply each, in arrival order.

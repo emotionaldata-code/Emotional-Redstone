@@ -5,26 +5,23 @@ import { WebSocketTransport } from '@colyseus/ws-transport'
 import { and, asc, eq } from 'drizzle-orm'
 import express, { type CookieOptions } from 'express'
 import { rateLimit } from 'express-rate-limit'
-import { z } from 'zod'
 import type { Home } from '../src/protocol'
 import { MAX_NAME_LENGTH } from '../src/world'
 import { account, cookieName, endSession, hashPassword, lifetime, sameOrigin, startSession, verifyPassword } from './auth'
+import { credentials, worldName } from './builder/contracts'
+import { builder } from './builder/http'
 import { closeLibrary, libraryJob } from './library'
 import { WorldRoom } from './room'
 import { users, worlds } from './schema'
 import { db, deleteWorld, publicLibrary, setPublished, sqlite } from './store'
 
-const credentials = z.object({
-  username: z.string().trim().toLowerCase().regex(/^[a-z0-9_]{3,24}$/),
-  password: z.string().min(8).max(128)
-})
-const worldName = z.object({ name: z.string().trim().min(1).max(MAX_NAME_LENGTH) })
 const cookie: CookieOptions = { httpOnly: true, sameSite: 'strict', secure: process.env.NODE_ENV === 'production' }
 const authLimit = rateLimit({
   windowMs: 60_000, limit: 12, message: { message: 'Troppi tentativi. Riprova tra un minuto.' }
 })
 const api = express.Router()
-api.use(express.json({ limit: '4kb' }), (req, res, next) => {
+const smallBody = express.json({ limit: '4kb' })
+api.use((req, res, next) => {
   res.set('Cache-Control', 'no-store')
   if (!sameOrigin(req.get('origin'), req.get('host'))) {
     res.status(403).json({ message: 'Origine non autorizzata.' })
@@ -33,7 +30,7 @@ api.use(express.json({ limit: '4kb' }), (req, res, next) => {
   next()
 })
 
-api.post(['/login', '/register'], authLimit, async (req, res) => {
+api.post(['/login', '/register'], authLimit, smallBody, async (req, res) => {
   const input = credentials.safeParse(req.body)
   if (!input.success) {
     res.status(400).json({ message: 'Username di 3–24 caratteri (lettere, numeri o _) e password di 8–128 caratteri.' })
@@ -79,7 +76,8 @@ api.use((req, res, next) => {
   next()
 })
 
-api.post('/worlds', (req, res) => {
+api.use(builder)
+api.post('/worlds', smallBody, (req, res) => {
   const { id: owner } = res.locals.user as NonNullable<ReturnType<typeof account>>
   const input = worldName.safeParse(req.body)
   if (!input.success) {
@@ -127,6 +125,13 @@ api.post('/chips/:id/import', async (req, res) => {
   res.sendStatus(204)
 })
 
+const errors: express.ErrorRequestHandler = (error, _req, res, _next) => {
+  const status = error.status === 413 ? 413 : error.status === 400 ? 400 : 500
+  if (status === 500) console.error(error)
+  res.status(status).json({ message: status === 413 ? 'Payload troppo grande.' : status === 400 ? 'JSON non valido.' : 'Errore interno.' })
+}
+api.use(errors)
+
 const server = new Server({
   transport: new WebSocketTransport({
     maxPayload: 64 * 1024,
@@ -151,4 +156,5 @@ server.onShutdown(async () => {
 })
 const port = Number(process.env.PORT ?? 2567)
 await server.listen(port, process.env.HOST ?? '127.0.0.1')
-console.log(`Emotional Redstone · http://${process.env.HOST ?? '127.0.0.1'}:${port}`)
+const address = server.transport.server?.address()
+console.log(`Emotional Redstone · http://${process.env.HOST ?? '127.0.0.1'}:${address && typeof address === 'object' ? address.port : port}`)
