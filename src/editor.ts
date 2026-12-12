@@ -63,6 +63,7 @@ export class Editor {
   rotation = 0
   draft?: Draft
   pinned?: Endpoint | { wire: string }
+  hasPorts = false
   free = false
   layer = 0
   chipSelection?: { first?: Vec; last?: Vec }
@@ -242,11 +243,16 @@ export class Editor {
     })
   }
 
+  get placeableItem() {
+    if (!this.state?.path.length && this.item !== 'wire' && this.item !== 'probe') return this.item
+  }
+
   placement(aim = this.aim): Block | undefined {
-    if (this.state?.path.length || !aim?.placement || !this.item || this.item === 'wire' || this.item === 'probe') return
+    const kind = this.placeableItem
+    if (!kind || !aim?.placement) return
     const options = this.item === 'splitter' ? { parts: this.parts, merge: this.merge }
       : this.item === 'lamp' || this.item === 'lever' ? { width: this.width, format: this.format, signed: this.signed } : {}
-    return { ...options, id: '', kind: this.item, rotation: this.rotation, pos: aim.placement }
+    return { ...options, id: '', kind, rotation: this.rotation, pos: aim.placement }
   }
 
   overview() {
@@ -302,6 +308,7 @@ export class Editor {
   }
 
   private indexGeometry() {
+    this.hasPorts = false
     this.zones.clear()
     this.byNet.clear()
     const { layout, contacts, wires, drivers } = this.state!
@@ -349,6 +356,7 @@ export class Editor {
       group.pins.push(target)
     }
     for (const block of layout.blocks.values()) {
+      if (block.kind === 'lever' || block.kind === 'lamp') this.hasPorts = true
       // The hit surface follows the housing, while movement uses the whole voxel.
       const cells = footprint(block, this.catalogue)
       for (const [index, pos] of cells.entries()) {
@@ -465,7 +473,7 @@ export class Editor {
     if (contact && wire && this.wireIndex) contact = undefined
 
     let placement = cell?.adjacent ?? (surface && vec(surface).map(Math.round) as Vec | undefined)
-    if (this.free && (this.chipSelection || (this.item !== 'wire' && this.item !== 'probe'))) {
+    if (this.free && (this.chipSelection || this.placeableItem)) {
       const point = ray.intersectPlane(new T.Plane(ground.normal, -this.layer), temp)
       placement = point && ray.origin.distanceTo(point) <= limit ? [Math.round(point.x), this.layer, Math.round(point.z)] : undefined
     }

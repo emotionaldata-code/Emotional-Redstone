@@ -59,7 +59,12 @@ button:disabled { opacity: 0.7; cursor: default; }
   gap: 6px;
   width: min(96vw, 630px);
 }
-#context {
+.aim-info {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
   max-width: 100%;
   color: var(--ink);
   padding: 4px 10px;
@@ -68,6 +73,7 @@ button:disabled { opacity: 0.7; cursor: default; }
   background: var(--dark);
 }
 #context:empty { display: none; }
+#layer-hint { color: var(--muted); font-variant-numeric: tabular-nums; }
 #probe {
   display: flex;
   align-items: center;
@@ -99,7 +105,12 @@ button:disabled { opacity: 0.7; cursor: default; }
   color: var(--muted);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
+  max-width: calc(100vw - 32px);
+  align-items: center;
+  white-space: nowrap;
 }
+#path { display: flex; min-width: 0; gap: 10px; }
+#chip-path { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; color: var(--ink); }
 #paused { color: #f6cc78; }
 #chat {
   position: absolute;
@@ -191,12 +202,25 @@ button:disabled { opacity: 0.7; cursor: default; }
   justify-content: center;
   flex-wrap: wrap;
   gap: 2px 15px;
-  padding: 2px 11px 4px;
+  padding: 4px 11px;
+  align-items: center;
   background: var(--dark);
   color: var(--muted);
   font-size: 13px;
 }
-.shortcuts kbd { color: var(--ink); font: inherit; font-weight: 600; margin-right: 3px; }
+.equipment :is(.shortcuts, .aim-info) kbd, #controls kbd {
+  display: inline-block;
+  min-width: 20px;
+  padding: 0 4px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font: inherit;
+  font-weight: 600;
+  text-align: center;
+}
+.shortcuts kbd { margin-right: 3px; }
 
 #lobby {
   position: absolute;
@@ -247,7 +271,7 @@ button:disabled { opacity: 0.7; cursor: default; }
 
 #start {
   position: absolute;
-  bottom: clamp(125px, 20vh, 185px);
+  bottom: clamp(16px, 16vh, 150px);
   left: 50%;
   transform: translateX(-50%);
   background: var(--dark);
@@ -258,7 +282,7 @@ button:disabled { opacity: 0.7; cursor: default; }
 }
 #start p { margin: 7px 3px 0; color: var(--muted); font-size: 14px; }
 #start h2 { margin: 0 0 10px; font-size: 22px; font-weight: 600; overflow-wrap: anywhere; }
-#enter { width: 100%; min-height: 44px; }
+#enter, #start-controls { display: block; width: 100%; min-height: 44px; margin-bottom: 6px; }
 
 dialog {
   width: min(480px, 94vw);
@@ -279,9 +303,72 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
 #menu .menu-buttons { grid-template-columns: 1fr; }
 details { margin-top: 9px; }
 summary { cursor: pointer; color: var(--muted); padding: 6px 0; }
-.controls { display: grid; grid-template-columns: max-content 1fr; gap: 5px 13px; font-size: 14px; margin: 7px 0; }
-.controls dt { color: var(--ink); }
-.controls dd { margin: 0; color: var(--muted); }
+#menu-tabs {
+  flex: 1;
+  display: flex;
+  gap: 20px;
+  border-bottom: 1px solid var(--line);
+}
+#menu-tabs button {
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 18px;
+}
+#menu-tabs button:hover, #menu-tabs [aria-selected="true"] { color: var(--ink); }
+#menu-tabs [aria-selected="true"] { margin-bottom: -1px; border-bottom: 1px solid #f6cc78; }
+#menu-tabs button:focus-visible { outline-width: 1px; outline-offset: 2px; }
+#controls {
+  max-height: calc(84dvh - 110px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  padding-right: 10px;
+}
+#controls details { margin: 0; }
+#controls details + details { border-top: 1px solid var(--line); }
+#controls summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  font-weight: 600;
+  list-style: none;
+}
+#controls summary::-webkit-details-marker { display: none; }
+#controls summary::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+}
+#controls summary:hover, #controls details[open] summary { color: var(--ink); }
+#controls summary:focus-visible { outline-offset: -2px; }
+#controls details[open] summary::after { transform: rotate(225deg); }
+#controls dl {
+  display: grid;
+  grid-template-columns: 104px 1fr;
+  gap: 9px 16px;
+  margin: 4px 0 16px;
+  font-size: 14px;
+  line-height: 20px;
+}
+#controls dd { margin: 0; color: var(--muted); }
+#controls kbd { min-width: 24px; padding-inline: 6px; overflow-wrap: anywhere; }
+#controls details:last-child dl { grid-template-columns: minmax(104px, 39%) 1fr; }
+#controls dt { overflow-wrap: anywhere; font-weight: 600; }
+@media (max-width: 540px) {
+  #menu-tabs { gap: 14px; }
+  #menu-tabs button { font-size: 16px; min-height: 44px; }
+  #controls dl { grid-template-columns: 86px 1fr; gap: 10px; }
+}
 #inventory-bar { width: 100%; }
 #catalogue {
   display: grid;
