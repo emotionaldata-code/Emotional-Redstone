@@ -110,6 +110,12 @@ docker compose up -d --build
 
 Apri [il laboratorio](http://localhost:8080/). Per cambiare la porta locale puoi usare `APP_PORT=8081 docker compose up -d --build`. L’immagine serve il client compilato, le API e le stanze Colyseus. Il volume `redstone-data` contiene SQLite con account, mondi e chip. Per aggiornare, ripeti il comando di avvio dalla stessa directory. Il nuovo container riutilizza il volume e applica le migrazioni pendenti. Per pubblicarlo, configura il reverse proxy HTTPS dell’host verso `127.0.0.1:8080`, conservando l’header `Host` e inoltrando i WebSocket.
 
+### Con Dokploy
+
+Ogni push su `main` di `emotionaldata-code/Emotional-Redstone` avvia il deploy tramite la GitHub App di Dokploy. Imposta il percorso Compose su `./compose.yaml` e collega il dominio HTTPS al servizio `app` sulla porta interna `2567`. Configura `TRUST_PROXY` nelle variabili di Dokploy con la subnet di Traefik. Mantieni lo stesso progetto Compose per riutilizzare il volume `redstone-data`.
+
+In locale `docker compose up` carica anche `compose.override.yaml`, che pubblica la porta su `127.0.0.1`. Dokploy usa solo il file principale.
+
 ### Con Node.js
 
 ```sh
