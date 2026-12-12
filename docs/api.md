@@ -232,3 +232,46 @@ Restituisce metadati del chip, `warnings,dryRun,version`. Il chip resta privato.
 ## Prestazioni
 
 `POST /worlds/:id/benchmark` con `{"mode":"veloce","set":{"Abilita":1}}` simula 20 frame da 25 ms sul checkpoint privato senza salvarlo. Sono facoltativi `set` e `version`. Scegli `debug`, `normale`, `veloce` o `turbo`. Restituisce `rate` richiesto, `ticks` completati, `effective` in tick/s stimati su 500 ms di gioco, `elapsedMs` realmente impiegati dal worker, `version`, `mode` e `stable`. Un circuito stabile salta i tick inattivi. Per misurare un carico sostenuto usa un programma in loop. La stima esclude rete, rendering e attese tra frame. L’HUD usa invece il tempo reale fra aggiornamenti.
+
+## Programmi e CPU
+
+Le bozze sono private per account. Puoi salvare anche codice incompleto. La compilazione e l'esecuzione ricevono il sorgente direttamente e lasciano invariati sia il programma salvato sia il mondo.
+
+| Metodo e percorso | Richiesta e risultato |
+|---|---|
+| GET /programs | Array di `{id,name,language,source,input,text,version}`, ordinato per nome |
+| POST /programs | `{name,language,source,input,text}`, 201 con il programma completo a versione 0 |
+| POST /programs/:id | Stessi dati più `version`, restituisce il programma aggiornato con versione incrementata |
+| POST /programs/:id/delete | `{version}`, restituisce `{deleted:true}` |
+| POST /compile | `{language,source}`, restituisce `{assembly,words,lines,sourceLines}` |
+| POST /worlds/:id/run | Compila ed esegue sulla CPU del proprio mondo, individuato con `GET /worlds` |
+| POST /chips/:id/run | Usa la CPU visitabile della libreria con l’ID numerico pubblico da `GET /home` |
+
+Usa `language:"assembly"` e un `source` fino a 65.536 caratteri. Nelle bozze `input` è il contenuto della console come stringa fino a 524.288 caratteri e `text` è un booleano che seleziona la modalità testo. Su versione obsoleta il server risponde 409. Rileggi la bozza prima di riconciliare le modifiche.
+
+L'[assembler](assembly.md) produce fino a 512 parole senza segno a 32 bit. Per ogni indirizzo `pc`, leggi `words[pc]` per il codice macchina, `lines[pc]` per la riga assembly e `sourceLines[pc]` per la riga sorgente. Gli indirizzi partono da 0 e le righe da 1. In caso di errore di compilazione ricevi HTTP 422 con `errors[0].code === 'compile'`, `line` e `message`.
+
+Esempio sul circuito pubblico con il client Node di questa guida dopo il login.
+
+```js
+const cpu = (await api('/home')).chips.find(c => c.name === 'CPU 32 bit' && c.canVisit)
+const path = '/chips/' + cpu.id + '/run'
+const code = { language: 'assembly', source: 'IN R0\nIN R1\nADD R2,R0,R1\nOUT R2\nHALT' }
+const binary = await api('/compile', code)
+const result = await api(path, { ...code, input: [7, 5] })
+assert.equal(result.status, 'halted')
+assert.deepEqual(result.output, [12])
+const stopped = await api(path, { ...code, input: [7, 5], breakpoints: [3] })
+assert.equal(stopped.status, 'breakpoint')
+assert.equal(stopped.registers[2], 12)
+assert.equal(binary.sourceLines[stopped.pc], 4)
+```
+
+Ogni `/run` inizializza una nuova simulazione a NAND, carica la memoria programma tramite i pin e avvia il clock. Oltre a `language` e `source` accetta questi campi facoltativi.
+
+- `input` è un array di massimo 65.536 interi da −2.147.483.648 a 4.294.967.295. Alla fine del flusso IN segnala EOF. Senza input il flusso è vuoto.
+- `breakpoints` contiene gli indirizzi in cui fermarsi prima della lettura, da 0 a 511.
+- `ramStart` indica la prima delle 16 parole da leggere, da 0 a 4095. Vicino al limite superiore il blocco viene spostato per rientrare nella RAM.
+- `maxTicks` limita l'esecuzione dopo il caricamento, da 1 a 10.000.000, predefinito 1.000.000. Il worker concede fino a circa 2 secondi di simulazione per richiesta.
+
+La risposta contiene `status` (`halted`, `breakpoint`, `fault`, `limit`), `ticks` di esecuzione, `instructions` completate, `phase` (`fetch` o `execute`), `pc`, `ir`, `registers`, `flags` (`zero,negative,carry,overflow,eof`), `ramStart,ram`, numero di parole `consumed` e le ultime 1.024 uscite in `output` con indice iniziale `outputStart`. Registri, RAM e output sono interi con segno. Con `status:"limit"`, `reason` indica `maxTicks` oppure `time`.

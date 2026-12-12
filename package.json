@@ -15,17 +15,22 @@
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
     "@colyseus/core": "^0.18.30",
     "@colyseus/sdk": "^0.18.10",
     "@colyseus/ws-transport": "^0.18.5",
     "@fontsource/barlow": "^5.2.0",
+    "@lezer/highlight": "^1.2.5",
     "better-sqlite3": "^13.2.0",
     "drizzle-orm": "^0.45.4",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.5",
     "three": "^0.180.0",
-    "zod": "^4.6.7",
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.15",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",

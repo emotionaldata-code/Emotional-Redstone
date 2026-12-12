@@ -27,6 +27,8 @@ function save() {
 }
 
 function execute({ request, action }: WorldCommand): Update {
+  if (session.debugging && ['delete-chip', 'publish-chip', 'unpublish-chip'].includes(action.type))
+    return { ...session.status(request), type: 'error', message: 'Ferma il programma prima di modificare i chip.' }
   switch (action.type) {
     case 'delete-chip':
       if (!deleteInventoryChip(world.owner, action.key))
@@ -57,7 +59,8 @@ function execute({ request, action }: WorldCommand): Update {
     }
     default: {
       const update = session.command({ request, action })
-      if (update.type !== 'error' && action.type !== 'inspect') save()
+      if (update.type !== 'error' && action.type !== 'inspect' && action.type !== 'debug'
+        && (!session.debugging || action.type === 'rate')) save()
       return update
     }
   }

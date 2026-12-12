@@ -38,3 +38,14 @@ export const chips = sqliteTable('chips', {
   worldId: text().references(() => worlds.id),
   listed: integer({ mode: 'boolean' }).notNull().default(true)
 }, table => [unique().on(table.owner, table.key), unique().on(table.owner, table.source)])
+
+export const programs = sqliteTable('programs', {
+  id: text().primaryKey(),
+  owner: integer().notNull().references(() => users.id),
+  name: text().notNull(),
+  language: text({ enum: ['assembly'] }).notNull(),
+  source: text().notNull(),
+  input: text().notNull(),
+  text: integer({ mode: 'boolean' }).notNull(),
+  version: integer().notNull().default(0)
+}, table => [index('programs_owner').on(table.owner)])

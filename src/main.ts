@@ -31,6 +31,7 @@ const chipCommands = ['/create-chip', '/publish-chip', '/unpublish-chip']
 const commands = [
   ['/help', 'Elenca i comandi'],
   ['/set-mode [nome]', 'Debug, Normale, Veloce o Turbo'],
+  ['/program', 'Apri l’editor della CPU'],
   ['/set-tick [intero]', `Imposta i tick/s da 1 a ${MAX_RATE}`],
   ['/create-chip', 'Seleziona un volume e salvalo come chip'],
   ['/pause', 'Ferma il tick automatico'],
@@ -52,11 +53,13 @@ function run(view: Editor, onHome: (message?: string) => void) {
   let room: WorldConnection | undefined
   let worldId: string | undefined
   let preview: ReturnType<typeof startVisit> | undefined
+  let ide: ReturnType<typeof import('./program/ide').createIde> | undefined
   let visitChipId: number | undefined
   const inspecting = () => !!view.state?.path.length
-  const editable = () => !visitChipId && !inspecting()
+  const editable = () => !visitChipId && !inspecting() && !view.state?.debug
   const allowedCommands = () => commands.filter(([syntax]) => {
     const cmd = syntax.split(' ')[0]
+    if (cmd === '/program') return view.state?.cpu
     return editable() || !chipCommands.includes(cmd)
   })
   const defaultSlots: (Item | undefined)[] = ['wire', 'lever', 'lamp', 'nand', 'probe', 'splitter', undefined, undefined]
@@ -64,7 +67,7 @@ function run(view: Editor, onHome: (message?: string) => void) {
   let selected = 1
   let assign = 1
   view.item = 'lever'
-  let mode: 'home' | 'start' | 'play' | 'chat' | 'menu' | 'guide' | 'items' | 'chip' | 'port' | 'bus' = 'home'
+  let mode: 'home' | 'program' | 'start' | 'play' | 'chat' | 'menu' | 'guide' | 'items' | 'chip' | 'port' | 'bus' = 'home'
   let portId: string | undefined
   let completion: { choices: string[]; index: number } | undefined
   let request = 0
@@ -142,17 +145,25 @@ function run(view: Editor, onHome: (message?: string) => void) {
       error('Mondo in sola visita. Usa /home per uscire.')
       return
     }
+    if (view.state?.debug && chipCommands.includes(command)) {
+      error('Termina il debug prima di modificare i chip.')
+      return
+    }
     if (inspecting() && chipCommands.includes(command)) {
       error('Chiudi la chat con Esc e premi O per risalire di un livello.')
       return
     }
-    if (args && ['/help', '/create-chip', '/pause', '/step', '/continue', '/home'].includes(command)) {
+    if (args && ['/help', '/program', '/create-chip', '/pause', '/step', '/continue', '/home'].includes(command)) {
       error('Uso: ' + command)
       return
     }
     switch (command) {
       case '/help':
         message(allowedCommands().map(([syntax, description]) => syntax + ' · ' + description).join('\n'))
+        return
+      case '/program':
+        if (!view.state?.cpu) return error('Apri il mondo CPU 32 bit.')
+        void program()
         return
       case '/set-mode': {
         const mode = args.toLowerCase()
@@ -351,7 +362,7 @@ function run(view: Editor, onHome: (message?: string) => void) {
           pane.append(row)
           readings.set(block,value)
         }
-        if (input && !state.path.length) {
+        if (input && !state.path.length && !state.debug) {
           const help = document.createElement('footer')
           help.textContent = '↑ ↓ Seleziona · Invio'
           pane.append(help)
@@ -366,7 +377,7 @@ function run(view: Editor, onHome: (message?: string) => void) {
       const n = readBus(nets,state.values)
       setText(field, display(n,nets.length,block.format,block.signed))
       field.classList.toggle('on',n !== 0n)
-      field.parentElement!.classList.toggle('current',!state.path.length && block === inputs[cursor])
+      field.parentElement!.classList.toggle('current',!state.path.length && !state.debug && block === inputs[cursor])
     }
   }
 
@@ -384,6 +395,7 @@ function run(view: Editor, onHome: (message?: string) => void) {
     $('path').hidden = $('exit-hint').hidden = !inspecting()
     setText($('chip-path'), state.path.join(' › '))
     hotbar.hidden = $('inventory').hidden = !editable()
+    $('program-hint').hidden = !state.cpu
     $('ports-hint').hidden = !view.hasPorts
     $('paused').hidden = running
     const speed = Object.entries(rates).find(([, target]) => rate === target)?.[0]
@@ -597,9 +609,31 @@ function run(view: Editor, onHome: (message?: string) => void) {
     if (next === 'port') { portField.focus(); portField.select() }
   }
 
+  async function program() {
+    const id = worldId
+    mode = 'program'
+    view.clearInput()
+    document.exitPointerLock()
+    renderState()
+    renderChat()
+    try {
+      const { createIde } = await import('./program/ide')
+      if (id !== worldId || mode !== 'program') return
+      if (!ide) {
+        ide = createIde(send, play)
+        ide.update(view.state!)
+      }
+      ide.show()
+    } catch (error) {
+      open('menu')
+      announce((error as Error).message)
+    }
+  }
+
   function play() {
     if (!view.state || chipSubmit.disabled) return
     mode = 'play'
+    ide?.hide()
     dialog.close()
     start.hidden = true
     renderState()
@@ -613,11 +647,13 @@ function run(view: Editor, onHome: (message?: string) => void) {
   }
 
   function receive(update: Update) {
+    ide?.update(update)
     const id = update.request
     const response = id === undefined ? undefined : responses.get(id)
     if (id !== undefined) responses.delete(id)
     if (response?.chip) chipSubmit.disabled = false
     if (update.type === 'error') {
+      if (mode === 'program') return
       if (response?.chat) message(update.message, 'error')
       else announce(update.message, response?.pos)
       view.invalidate()
@@ -639,7 +675,7 @@ function run(view: Editor, onHome: (message?: string) => void) {
       if (mode === 'items') renderCatalogue()
       enter.disabled = false
     } else if (view.state) {
-      Object.assign(view.state, { effective: update.effective, tick: update.tick, running: update.running, rate: update.rate })
+      Object.assign(view.state, { debug: update.debug, effective: update.effective, tick: update.tick, running: update.running, rate: update.rate })
       view.apply(update.values, update.lever)
     }
     if (response?.chat) message(response.chat)
@@ -649,6 +685,8 @@ function run(view: Editor, onHome: (message?: string) => void) {
   async function leaveWorld(lost = false) {
     const connection = room
     if (!worldId) return
+    ide?.destroy()
+    ide = undefined
     saveVisit(null)
     view.onFrame = preview = undefined
     visitChipId = undefined
@@ -814,12 +852,16 @@ function run(view: Editor, onHome: (message?: string) => void) {
       if (!e.repeat && code === 'Space') view.requestJump(e.timeStamp)
       return
     }
+    if (code === 'KeyL' && !e.repeat && view.state?.cpu && !view.chipSelection) {
+      void program()
+      return
+    }
     if (!e.repeat && code === 'KeyP') {
       if (!view.hasPorts) announce('Il circuito non ha ingressi o uscite.')
       else { showPorts = !showPorts; renderPorts() }
       return
     }
-    if (!inspecting() && showPorts && inputs.length && ['ArrowDown','ArrowUp','Enter'].includes(code)) {
+    if (!view.state?.debug && !inspecting() && showPorts && inputs.length && ['ArrowDown','ArrowUp','Enter'].includes(code)) {
       e.preventDefault()
       if (code === 'Enter' && !e.repeat) {
         const b = inputs[cursor]
@@ -845,6 +887,7 @@ function run(view: Editor, onHome: (message?: string) => void) {
       if (code === 'KeyO' && !e.repeat) send({ type: 'inspect' })
       if (code !== 'Escape') return
     }
+    if (view.state?.debug && code !== 'Escape') return
     if (visitChipId && code !== 'Escape' && code !== 'KeyQ') return
     if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === '+' || e.key === '-')) {
       e.preventDefault()
@@ -902,7 +945,7 @@ function run(view: Editor, onHome: (message?: string) => void) {
       if ((mode === 'start' || mode === 'chat') && e.button === 0) play()
       return
     }
-    if (inspecting()) return
+    if (inspecting() || view.state?.debug) return
     const aim = view.refresh()
     const input = aimedPort()
     if (!view.draft && !view.chipSelection && e.button === 2 && !e.shiftKey && input?.kind === 'lever' && (input.width ?? 1) > 1) {

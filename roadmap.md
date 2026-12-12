@@ -2,7 +2,7 @@
 
 L'obiettivo è eseguire nel simulatore programmi scritti in un nostro linguaggio e risolvere problemi in stile Advent of Code. Il primo programma completo dovrà **leggere una sequenza di interi, sommarli, stampare il risultato e fermarsi**. Leggendo un numero alla volta potremo elaborare anche input più lunghi della RAM.
 
-**Fasi 4.5–4.10 completate.** Il mondo pubblico `CPU 32 bit` esegue un programma precaricato che somma 7 e 5.
+**Fasi 4.5–5 completate.** Il mondo pubblico `CPU 32 bit` esegue un programma precaricato che somma 7 e 5.
 
 ## Architettura di riferimento
 
@@ -111,9 +111,11 @@ Le prove verificano 38.116 casi sui chip, la scrittura e rilettura di 4.096 paro
 
 ## 5. Assembler, IDE, debugger e console
 
+- [x] **IDE e debugger.** L o `/program` nel mondo CPU. Esecuzione sulle NAND, righe sincronizzate, breakpoint, registri e RAM, programmi privati e [API](docs/api.md#programmi-e-cpu).
+
 - [x] **Interfaccia di ingresso e uscita.** Esporre dato, disponibilità e conferma di lettura o scrittura. Se il dato tarda, la CPU deve attendere senza consumarlo due volte. Dedicare un flag alla fine dell'input e un salto condizionale (`JEOF`) per distinguerla dalla lettura di uno zero.
-- [ ] **Collegamento al simulatore.** Fornire le parole di input da un file e raccogliere le uscite in una console. Il simulatore gestisce il trasferimento, la CPU esegue il programma.
-- [ ] **Assembler e caricatore.** Tradurre istruzioni ed etichette in parole binarie, caricarle nella memoria programma e avviare il PC dall'indirizzo zero.
+- [x] **Collegamento al simulatore.** Fornire le parole di input da un file e raccogliere le uscite in una console. Il simulatore gestisce il trasferimento, la CPU esegue il programma.
+- [x] **Assembler e caricatore.** Tradurre istruzioni ed etichette in parole binarie, caricarle nella memoria programma e avviare il PC dall'indirizzo zero.
 
 ## 6. Linguaggio Red e compilatore live
 

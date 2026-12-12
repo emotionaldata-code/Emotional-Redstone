@@ -2,9 +2,10 @@ import { Worker } from 'node:worker_threads'
 import { matchMaker, Room, ServerError, type AuthContext, type Client } from '@colyseus/core'
 import { z } from 'zod'
 import type { WorldUpdate } from '../src/protocol'
+import { PROGRAM_SIZE } from '../src/program/hardware'
 import { MAX_RATE } from '../src/session'
 import { MAX_NAME_LENGTH } from '../src/world'
-import { panel, split, word } from './builder/contracts'
+import { panel, runProgram, split, word } from './builder/contracts'
 import { account, sameOrigin } from './auth'
 import { findWorld, type WorldRef } from './store'
 import type { WorldInput, WorldOutput } from './world.worker'
@@ -18,7 +19,16 @@ const attachment = z.discriminatedUnion('type', [
   z.object({ type: z.literal('junction'), id }),
   z.object({ type: z.literal('tap'), wire: id, segment: z.int().nonnegative(), pos: vec })
 ])
+const { input, breakpoints, ramStart } = runProgram.shape
 const action = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('load'), words: input.unwrap().min(1).max(PROGRAM_SIZE),
+    input: input.unwrap(), breakpoints: breakpoints.unwrap(), run: z.boolean()
+  }),
+  z.object({
+    type: z.literal('debug'), op: z.enum(['pause', 'continue', 'tick', 'cycle', 'instruction', 'stop', 'ram']),
+    breakpoints, ramStart
+  }),
   z.object({ type: z.literal('inspect'), id: id.optional() }),
   z.object({ type: z.literal('set'), id, value: word }),
   z.object({ type: z.literal('place'), placement: z.object({

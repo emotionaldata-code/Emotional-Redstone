@@ -1,9 +1,12 @@
 import type { Word } from './bus'
 import { Lab, Library, type Edit } from './lab'
-import type { Simulation } from './simulator'
+import { isCpu, Runtime, type DebugState, type Step } from './program/runtime'
+import type { Simulation, Simulator } from './simulator'
 import type { Attachment, ChipInfo, Layout, Placement, Region, Vec } from './world'
 
 export type Action =
+  | { type: 'load'; words: number[]; input: number[]; breakpoints: number[]; run: boolean }
+  | { type: 'debug'; op: 'pause' | 'continue' | Step | 'stop' | 'ram'; breakpoints?: number[]; ramStart?: number }
   | { type: 'inspect'; id?: string }
   | { type: 'set'; id: string; value: Word }
   | { type: 'place'; placement: Placement }
@@ -14,9 +17,10 @@ export type Action =
   | { type: 'create-chip'; name: string; region: Region }
   | { type: 'rate'; rate: number }
 export type Command = { request: number; action: Action }
-type Header = { effective: number; tick: number; running: boolean; rate: number; request?: number }
+type Header = { effective: number; tick: number; running: boolean; rate: number; request?: number; debug?: DebugState }
 export type Snapshot = Header & {
   type: 'snapshot'
+  cpu: boolean
   catalogue: ChipInfo[]
   placedChips: ChipInfo[]
   layout: Layout
@@ -47,6 +51,7 @@ export class Session {
   private effective = 0
   private path: string[] = []
   private lens?: { nets: number[]; values: Uint8Array }
+  private debug?: { runtime: Runtime; original: Simulator; ramStart: number; outputStart: number }
 
   constructor(library = new Library(), saved?: Checkpoint) {
     this.lab = new Lab(library, saved?.circuit, saved?.simulation)
@@ -56,13 +61,22 @@ export class Session {
 
   checkpoint(): Checkpoint {
     return {
-      circuit: this.lab.checkpoint(), simulation: this.lab.sim.checkpoint(),
+      circuit: this.lab.checkpoint(), simulation: (this.debug?.original ?? this.lab.sim).checkpoint(),
       running: this.running, rate: this.rate
     }
   }
 
+  get debugging() { return !!this.debug }
+  private get active() { return this.debug?.runtime.running ?? this.running }
+
   status(request?: number): Header {
-    return { effective: this.effective, tick: this.lab.sim.tick, running: this.running, rate: this.rate, request }
+    const header: Header = { effective: this.effective, tick: this.lab.sim.tick, running: this.active, rate: this.rate, request }
+    if (this.debug) {
+      const { runtime, ramStart, outputStart } = this.debug
+      header.debug = runtime.state(ramStart, outputStart)
+      this.debug.outputStart = header.debug.outputStart + header.debug.output.length
+    }
+    return header
   }
 
   snapshot(request?: number): Snapshot {
@@ -86,7 +100,7 @@ export class Session {
     this.lens = nets && { nets, values: Uint8Array.from(nets, n => sim.values[n]) }
     const placed = new Set([...layout.blocks.values()].map(block => block.kind))
     return {
-      ...this.status(request), type: 'snapshot', path,
+      ...this.status(request), type: 'snapshot', path, cpu: !nets && isCpu(lab),
       catalogue: library.list(),
       placedChips: library.list(chip => library.hidden.has(chip.id) && placed.has(chip.id)),
       layout, values: this.lens?.values.slice() ?? sim.values.subarray(0, sim.graph.ports),
@@ -95,8 +109,7 @@ export class Session {
     }
   }
 
-  private advance(ticks: number, request?: number, budgetMs?: number): Update {
-    const values = this.lab.sim.advance(ticks, budgetMs)
+  private signals(values: [number, number][], request?: number): Update {
     if (this.lens) {
       const lens = this.lens
       values.length = 0
@@ -113,7 +126,7 @@ export class Session {
   }
 
   frame(ms: number): Update | undefined {
-    if (!this.running) return
+    if (!this.active) return
     this.sampleMs += ms
     this.elapsed += Math.min(ms, 250) * this.rate / 1000
     const ticks = Math.floor(this.elapsed)
@@ -122,7 +135,12 @@ export class Session {
     // Bound a room's share of the 25 ms server frame. Under load the
     // simulated clock slows down instead of accumulating catch-up work.
     const before = this.lab.sim.tick
-    const update = this.advance(ticks, undefined, 8)
+    const update = this.signals((this.debug?.runtime ?? this.lab.sim).advance(ticks, 8))
+    if (!this.active) {
+      this.resetRate()
+      update.effective = 0
+      return update
+    }
     this.sampleTicks += update.tick - before
     if (this.sampleMs >= 500) {
       this.effective = update.effective = Math.round(this.sampleTicks * 1000 / this.sampleMs)
@@ -139,9 +157,42 @@ export class Session {
         this.path = action.id ? [...before, action.id] : before.slice(0, -1)
         try { return this.snapshot(request) } catch (error) { this.path = before; throw error }
       }
-      if (this.path.length && !['pause', 'step', 'continue', 'rate'].includes(action.type))
+      const controls = ['pause', 'step', 'continue', 'rate', 'debug']
+      if (this.path.length && !controls.includes(action.type))
         throw Error('Ispezione in sola lettura.')
+      if (action.type === 'load') {
+        const original = this.debug?.original ?? lab.sim
+        const runtime = new Runtime(lab, action.words, action.input, action.breakpoints)
+        this.debug = { runtime, original, ramStart: 0, outputStart: 0 }
+        if (action.run) runtime.resume()
+        this.resetRate()
+        return this.snapshot(request)
+      }
+      if (this.debug && action.type !== 'rate') {
+        const { runtime } = this.debug
+        if (action.type === 'debug' && action.op === 'ram') {
+          this.debug.ramStart = action.ramStart ?? 0
+          return this.signals([], request)
+        }
+        const op = action.type === 'debug' ? action.op : action.type
+        let values: [number, number][] = []
+        switch (op) {
+          case 'stop':
+            lab.sim = this.debug.original
+            this.debug = undefined
+            this.resetRate()
+            return this.snapshot(request)
+          case 'pause': runtime.pause(); break
+          case 'continue': runtime.resume(action.type === 'debug' ? action.breakpoints : undefined); break
+          case 'step': values = runtime.step('tick'); break
+          case 'tick': case 'cycle': case 'instruction': values = runtime.step(op); break
+          default: throw Error('Ferma il programma prima di modificare il circuito.')
+        }
+        this.resetRate()
+        return this.signals(values, request)
+      }
       switch (action.type) {
+        case 'debug': throw Error('Carica prima un programma.')
         case 'set':
           lab.sim.set(action.id, action.value)
           return this.snapshot(request)
@@ -164,18 +215,18 @@ export class Session {
           const running = action.type === 'continue'
           if (this.running !== running) this.resetRate()
           this.running = running
-          return this.advance(0, request)
+          return this.signals([], request)
         }
         case 'step':
           this.running = false
           this.resetRate()
-          return this.advance(1, request)
+          return this.signals(lab.sim.advance(1), request)
         case 'rate':
           if (!Number.isInteger(action.rate) || action.rate < 1 || action.rate > MAX_RATE)
             throw Error('Velocità non valida.')
           this.rate = action.rate
           this.resetRate()
-          return this.advance(0, request)
+          return this.signals([], request)
         case 'create-chip':
           lab.library.create(action.name, lab.capture(action.region))
           break

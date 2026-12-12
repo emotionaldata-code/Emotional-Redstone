@@ -155,3 +155,14 @@ Il backend serve anche `dist/`. Collega un reverse proxy HTTPS alla porta 2567 c
 Drizzle applica le migrazioni pendenti prima che il server inizi ad ascoltare. Per una modifica allo schema, aggiorna [schema.ts](server/schema.ts), esegui `npm run db:generate -- --name nome_modifica` e committa i file generati in `migrations/`. Includi il database nei backup e le migrazioni nel pacchetto di deploy.
 
 Con `node --import tsx scripts/benchmark-cpu.mjs` provi i quattro profili su una CPU completa, in un ciclo di scrittura e lettura della RAM. La misura usa 80 frame da 25 ms senza attese tra i frame. Le istruzioni/s sono stimate dai tick completati. Il clock impiega 262 tick per fase di lettura o esecuzione, quindi 524 per istruzione ordinaria.
+
+## Programmare la CPU
+
+Dalla libreria scegli **Visita CPU 32 bit**, entra e premi **L** oppure invia `/program`. Puoi anche aprire il tuo mondo CPU. Seleziona **Normale** e premi **Esegui** (Ctrl+Invio). L'esempio legge `12 0 -5 9` fino a EOF, stampa `16` e termina. L'[assembly](docs/assembly.md) e il codice macchina si aggiornano mentre scrivi. La console accetta numeri separati da spazi, righe o virgole, oppure testo Unicode, anche da file. Massimo 65.536 parole in ingresso, in uscita vedi le ultime 1.024.
+
+- **Carica** avvia una CPU a freddo in pausa. **Reset** ricarica lo stesso sorgente. **Esegui** riparte dall'inizio. **Continua** riprende dalla pausa. Alla soglia di un milione di istruzioni la CPU attende un altro Continua.
+- Clic su un numero di riga per fermarti prima del fetch. Avanza di un tick, di un ciclo di clock o di un'istruzione. Controlla PC, IR, registri e flag. Per la RAM usa la casella dell'indirizzo e le frecce.
+- Con **Esc** osserva i segnali nel mondo durante l'esecuzione, poi riapri con **L**. **Termina debug**, la modifica del sorgente o dell'input e l'uscita dal mondo ripristinano il circuito originale. La velocità scelta persiste nei mondi privati.
+- **Salva** (Ctrl+S) conserva codice e input sul tuo account, anche in visita. Le modifiche non salvate si perdono uscendo dal mondo. Le [API](docs/api.md#programmi-e-cpu) permettono di compilare ed eseguire prove isolate.
+
+Per provare l'IDE in Chrome, avvia una copia locale usa e getta con la libreria generata, poi esegui `LAB_URL=http://127.0.0.1:2567 node scripts/test-ide.mjs` con le stesse variabili di autenticazione del seed. Il test salva un programma e modifica la velocità del mondo di prova.

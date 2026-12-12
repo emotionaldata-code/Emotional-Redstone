@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { sourceLimit } from '../../src/program/assembler'
+import { PROGRAM_SIZE } from '../../src/program/hardware'
 import { MAX_NAME_LENGTH } from '../../src/world'
 
 export const name = z.string().trim().min(1).max(MAX_NAME_LENGTH)
@@ -36,6 +38,16 @@ const connection = z.union([
   })
 ])
 const version = z.int().nonnegative().optional()
+export const compile = z.strictObject({ language: z.literal('assembly'), source: z.string().max(sourceLimit) })
+export const program = compile.extend({ name, input: z.string().max(524288), text: z.boolean() })
+export const removeProgram = z.strictObject({ version: version.unwrap() })
+export const updateProgram = program.extend(removeProgram.shape)
+export const runProgram = compile.extend({
+  input: z.array(z.int().min(-2147483648).max(0xffffffff)).max(65536).optional(),
+  breakpoints: z.array(z.int().min(0).max(PROGRAM_SIZE - 1)).max(PROGRAM_SIZE).optional(),
+  ramStart: z.int().min(0).max(4095).optional(),
+  maxTicks: z.int().positive().max(10_000_000).default(1_000_000)
+})
 const write = { version, dryRun: z.boolean().default(false) }
 export const blueprint = z.strictObject({
   ...write, mode: z.enum(['append', 'replace']),

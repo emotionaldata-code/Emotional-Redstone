@@ -134,7 +134,7 @@ api.use(errors)
 
 const server = new Server({
   transport: new WebSocketTransport({
-    maxPayload: 64 * 1024,
+    maxPayload: 1024 * 1024, // 65,536 input words plus program and breakpoints.
     beforeUpgrade: (request, { headers }) => {
       const user = account(headers.get('cookie'))
       if (!user || !sameOrigin(headers.get('origin'), headers.get('host'))) return new Response(null, { status: 401 })

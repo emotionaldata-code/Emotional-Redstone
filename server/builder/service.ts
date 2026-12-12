@@ -1,25 +1,71 @@
-import { rates } from '../../src/session'
-import { and, asc, count, eq } from 'drizzle-orm'
+import { randomUUID } from 'node:crypto'
+import { and, asc, count, eq, getTableColumns } from 'drizzle-orm'
 import { DriverConflict } from '../../src/compiler'
 import { Lab } from '../../src/lab'
+import { assemble, CompileError } from '../../src/program/assembler'
+import { Runtime } from '../../src/program/runtime'
+import { rates } from '../../src/session'
 import { OccupiedCell } from '../../src/world'
-import { chips, worlds } from '../schema'
+import { chips, programs, worlds } from '../schema'
 import { db, loadLibrary, readWorld, saveChip, saveWorld } from '../store'
 import { build, route } from './blueprint'
-import { type Blueprint, benchmark, blueprint, createChip, fail, Failure, parse, simulate, tests, validate } from './contracts'
+import { type Blueprint, benchmark, blueprint, compile, createChip, fail, Failure, parse, program,
+  removeProgram, runProgram, simulate, tests, updateProgram, validate } from './contracts'
 import { capture, describe, inspect, warnings } from './inspect'
 import { run } from './run'
 
 export type Job = {
   type: 'builder'; owner: number; id: string; body: unknown
   operation: 'worlds' | 'world' | 'chips' | 'chip' | 'blueprint' | 'validate' | 'benchmark' | 'simulate' | 'testWorld' | 'testChip' | 'createChip'
+    | 'programs' | 'createProgram' | 'updateProgram' | 'deleteProgram' | 'compile' | 'runWorld' | 'runChip'
 }
 export type Reply = { status: number; json: string }
 const reply = (data: unknown, status = 200): Reply => ({ status, json: JSON.stringify(data) })
 const missing = () => fail('missing', 'Risorsa non trovata.', [], 'Verifica l’ID nel tuo account.', 404)
-const conflict = () => fail('version', 'Versione superata.', [], 'Rileggi il mondo e verifica le modifiche.', 409)
+const conflict = () => fail('version', 'Versione superata.', [], 'Rileggi la risorsa e verifica le modifiche.', 409)
+const { owner: author, ...fields } = getTableColumns(programs)
 
 function execute({ operation, owner, id, body }: Job): Reply {
+  if (operation === 'programs')
+    return reply(db.select(fields).from(programs).where(eq(author, owner)).orderBy(asc(programs.name)).all())
+  if (operation === 'createProgram')
+    return reply(db.insert(programs).values({ ...parse(program, body), id: randomUUID(), owner }).returning(fields).get(), 201)
+  if (operation === 'updateProgram' || operation === 'deleteProgram') {
+    const own = and(eq(author, owner), eq(programs.id, id))
+    const match = (version: number) => and(own, eq(programs.version, version))
+    if (operation === 'deleteProgram') {
+      if (db.delete(programs).where(match(parse(removeProgram, body).version)).run().changes) return reply({ deleted: true })
+    } else {
+      const input = parse(updateProgram, body)
+      const saved = db.update(programs).set({ ...input, version: input.version + 1 })
+        .where(match(input.version)).returning(fields).get()
+      if (saved) return reply(saved)
+    }
+    return db.select({ id: programs.id }).from(programs).where(own).get() ? conflict() : missing()
+  }
+  if (operation === 'compile') return reply(assemble(parse(compile, body).source))
+  if (operation === 'runWorld' || operation === 'runChip') {
+    const { source, input, breakpoints, maxTicks, ramStart } = parse(runProgram, body)
+    const { words } = assemble(source)
+    let ref = { owner, id }
+    if (operation === 'runChip') {
+      if (!Number.isSafeInteger(Number(id))) return missing()
+      const chip = db.select({ owner: chips.owner, id: chips.worldId }).from(chips)
+        .where(and(eq(chips.id, Number(id)), eq(chips.published, true))).get()
+      if (!chip?.id) return missing()
+      ref = { owner: chip.owner, id: chip.id }
+    }
+    const world = readWorld(ref)
+    if (!world) return missing()
+    const { lab } = world.session
+    const runtime = new Runtime(lab, words, input, breakpoints)
+    const start = lab.sim.tick
+    runtime.resume()
+    runtime.advance(maxTicks, 2000)
+    const ticks = lab.sim.tick - start
+    const result = { ...runtime.state(ramStart), ticks }
+    return reply(runtime.running ? { ...result, status: 'limit', reason: ticks === maxTicks ? 'maxTicks' : 'time' } : result)
+  }
   if (operation === 'worlds') return reply(db.select({ id: worlds.id, name: worlds.name, version: worlds.version })
     .from(worlds).where(eq(worlds.owner, owner)).orderBy(asc(worlds.name)).all())
 
@@ -108,6 +154,9 @@ export function handle(job: Job): Reply {
     return execute(job)
   } catch (error) {
     if (error instanceof Failure) return reply({ valid: false, errors: [error.issue] }, error.status)
+    if (error instanceof CompileError) return reply({ valid: false, errors: [{
+      code: 'compile', line: error.line, message: error.message, refs: [], hint: 'Correggi il sorgente alla riga indicata.'
+    }] }, 422)
     if (error instanceof OccupiedCell) return reply({ valid: false, errors: [{
       code: 'occupied', message: error.message, refs: [error.first, error.second, error.address], hint: 'Separa le impronte.'
     }] }, 422)

@@ -22,14 +22,14 @@ class ApiError extends Error {
   constructor(readonly status: number, message: string) { super(message) }
 }
 
-async function api<T = void>(path: string, method = 'GET', body?: object): Promise<T> {
+export async function api<T = void>(path: string, method = 'GET', body?: object): Promise<T> {
   const response = await fetch('/api' + path, {
     method, headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body && JSON.stringify(body)
   })
   if (!response.ok) {
     const error = await response.json().catch(() => undefined)
-    throw new ApiError(response.status, error?.message ?? 'Server non disponibile.')
+    throw new ApiError(response.status, error?.errors?.[0]?.message ?? error?.message ?? 'Server non disponibile.')
   }
   return response.status === 204 ? undefined as T : response.json()
 }

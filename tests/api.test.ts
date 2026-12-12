@@ -5,6 +5,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, it } from 'vitest'
+import { assemblyExample } from '../src/program/assembler'
+import { CLOCK_PERIOD } from '../src/program/hardware'
 
 const dir = mkdtempSync(join(tmpdir(), 'redstone-'))
 let server: ChildProcess
@@ -18,8 +20,8 @@ async function request(path: string, data?: unknown, session = cookie) {
   })
 }
 
-async function api(path: string, data?: unknown, status = 200) {
-  const res = await request(path, data)
+async function api(path: string, data?: unknown, status = 200, session = cookie) {
+  const res = await request(path, data, session)
   const json = await res.json()
   expect(res.status, path + ' ' + JSON.stringify(json)).toBe(status)
   return json
@@ -234,3 +236,69 @@ it('applica limiti e validazione del payload prima di salvare', async () => {
   expect((await request('/chips/' + chip.id + '/test', { cases }, other)).status).toBe(404)
   expect((await api('/home')).chips).toEqual([])
 })
+
+it('salva anche bozze, verifica la versione e separa gli account', async () => {
+  const other = await register('lettore')
+  const draft = { name: 'Somma', language: 'assembly', source: '', input: '12 0 -5 9', text: false }
+  const created = await api('/programs', draft, 201)
+  expect(created).toEqual({ ...draft, id: expect.any(String), version: 0 })
+  expect(await api('/programs')).toEqual([created])
+  expect(await api('/programs', undefined, 200, other)).toEqual([])
+  const path = '/programs/' + created.id
+  const edit = { ...draft, source: assemblyExample, version: 0 }
+  await api(path, draft, 400)
+  await api(path, edit, 404, other)
+  await api(path + '/delete', { version: 0 }, 404, other)
+  const saved = await api(path, edit)
+  expect(saved).toEqual({ ...edit, id: created.id, version: 1 })
+  await api(path, edit, 409)
+  await api(path + '/delete', { version: 0 }, 409)
+  expect(await api('/programs')).toEqual([saved])
+  expect(await api(path + '/delete', { version: 1 })).toEqual({ deleted: true })
+  expect(await api('/programs')).toEqual([])
+})
+
+it('compila con mappe di riga e valida prima della simulazione', async () => {
+  const path = await world('Senza CPU') + '/run'
+  const code = { language: 'assembly', source: 'start:\nLDI R0,7\nOUT R0\nHALT' }
+  const { paths } = await api('/openapi.json')
+  for (const route of ['/programs', '/programs/{id}', '/compile', '/chips/{id}/run', '/worlds/{id}/run'])
+    expect(paths[route].post.requestBody).toBeDefined()
+  expect(await api('/compile', code)).toEqual({
+    assembly: code.source, words: [0x0c000007, 0x4c000000, 0x04000000], lines: [2,3,4], sourceLines: [2,3,4]
+  })
+  expect(await api('/compile', { ...code, source: 'NOP\nOUT R8' }, 422))
+    .toMatchObject({ errors: [{ code: 'compile', line: 2 }] })
+  await api(path, code, 422)
+  await api(path, { ...code, input: [2 ** 32] }, 400)
+  await api(path, { ...code, breakpoints: [512] }, 400)
+  await api(path, { ...code, maxTicks: 10_000_001 }, 400)
+  await api('/chips/chip-1/run', code, 404)
+})
+
+it('esegue in isolamento sulle NAND del mondo e della pubblicazione', async () => {
+  const credentials = { username: 'laboratorio', password: randomUUID() }
+  const seed = spawn(process.execPath, ['--import', 'tsx', 'scripts/build-cpu.mjs'], {
+    env: { ...process.env, DATABASE_PATH: join(dir, 'test.sqlite'),
+      REDSTONE_USER: credentials.username, REDSTONE_PASSWORD: credentials.password },
+    stdio: ['ignore', 'ignore', 'inherit']
+  })
+  expect((await once(seed, 'exit'))[0]).toBe(0)
+  const login = await request('/login', credentials, '')
+  const owner = login.headers.get('set-cookie')!.split(';')[0]
+  const worlds = await api('/worlds', undefined, 200, owner)
+  const cpu = ({ name }: { name: string }) => name === 'CPU 32 bit'
+  const privateRun = '/worlds/' + worlds.find(cpu).id + '/run'
+  const publicRun = '/chips/' + (await api('/home')).chips.find(cpu).id + '/run'
+  const job = { language: 'assembly', source: assemblyExample, input: [12, 0, -5, 9] }
+  await api(privateRun, job, 404)
+  expect(await api(privateRun, job, 200, owner)).toMatchObject({
+    status: 'halted', consumed: 4, pc: 6, output: [16], flags: { eof: true }
+  })
+  expect(await api(publicRun, { ...job, breakpoints: [1] })).toMatchObject({
+    status: 'breakpoint', pc: 1, ticks: 2 * CLOCK_PERIOD, instructions: 1, consumed: 0, output: []
+  })
+  expect(await api(publicRun, { ...job, source: 'JMP 0', maxTicks: 1000 }))
+    .toMatchObject({ status: 'limit', ticks: 1000, reason: 'maxTicks' })
+  expect(await api('/worlds', undefined, 200, owner)).toEqual(worlds)
+}, 30000)

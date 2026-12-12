@@ -33,6 +33,7 @@ export const markup = `
     <div class="shortcuts">
       <span id="inventory-hint"><kbd>E</kbd> Inventario</span>
       <span id="exit-hint" hidden><kbd>O</kbd> Indietro</span>
+      <span id="program-hint" hidden><kbd>L</kbd> Programma</span>
       <span id="ports-hint"><kbd>P</kbd> Pannelli</span>
       <span><kbd>T</kbd> Chat</span>
       <span id="menu-hint"><kbd>Esc</kbd> Menu e comandi</span>
