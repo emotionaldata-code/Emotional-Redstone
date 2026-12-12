@@ -17,6 +17,10 @@ npm run dev:server
 
 In un secondo terminale avvia `npm run dev` e apri [il laboratorio](http://127.0.0.1:5173/). Vite inoltra API, matchmaking e WebSocket al backend locale sulla porta 2567.
 
+## API REST
+
+La [guida API](docs/api.md) descrive inventario, blueprint atomici, simulazioni e test. La [skill per agenti](.agents/skills/emotional-redstone-builder/SKILL.md) mostra come costruire e verificare chip privati.
+
 ## Comandi
 
 | Azione | Comando |

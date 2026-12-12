@@ -1,0 +1,223 @@
+# API per circuiti
+
+Avvia il backend con Node 22.12+ e `npm run dev:server`. La base locale è
+`http://127.0.0.1:2567/api`. Usa JSON e conserva il cookie di sessione.
+`GET /openapi.json` restituisce OpenAPI 3.1 con gli schemi delle richieste
+generati da Zod. I formati di risposta sono descritti qui sotto.
+
+## Da NAND a un chip privato
+
+Esempio completo per Node, da eseguire come modulo `.mjs` con un account di prova
+già registrato e senza un chip chiamato AND. Passa le credenziali tramite
+`REDSTONE_USER` e `REDSTONE_PASSWORD`. Crea un mondo e un chip.
+
+```js
+import assert from 'node:assert/strict'
+const base = 'http://127.0.0.1:2567/api'
+let cookie = ''
+async function api(path, data) {
+  const res = await fetch(base + path, {
+    method: data ? 'POST' : 'GET',
+    headers: { cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify(data)
+  })
+  if (!res.ok) throw Error(res.status + ' ' + await res.text())
+  cookie = res.headers.get('set-cookie')?.split(';')[0] ?? cookie
+  if (res.status !== 204) return res.json()
+}
+await api('/login', { username: process.env.REDSTONE_USER, password: process.env.REDSTONE_PASSWORD })
+const inventory = await api('/chips')
+assert(!inventory.some(c => c.name.toLowerCase() === 'and'))
+const world = '/worlds/' + (await api('/worlds', { name: 'Banco AND' })).id
+const plan = {
+  mode: 'append', version: (await api(world)).version,
+  components: [
+    { id: 'a', kind: 'lever', name: 'A', pos: [0, 0, 1] },
+    { id: 'b', kind: 'lever', name: 'B', pos: [0, 0, -1] },
+    { id: 'n', kind: 'nand', pos: [3, 0, 0] },
+    { id: 'inv', kind: 'nand', pos: [6, 0, 0] },
+    { id: 'y', kind: 'lamp', name: 'Y', pos: [9, 0, 0] }
+  ],
+  connections: [
+    ['a.Y', 'n.A'], ['b.Y', 'n.B'],
+    { id: 'negata', from: 'n.Y', to: ['inv.A', 'inv.B'] },
+    ['inv.Y', 'y.A']
+  ]
+}
+assert.deepEqual((await api(world + '/validate', plan)).warnings, [])
+const { version, ids } = await api(world + '/blueprint', plan)
+const cases = [0, 1, 2, 3].map(n => ({
+  inputs: { A: n >> 1, B: n & 1 }, expect: { Y: +(n === 3) }
+}))
+assert.equal((await api(world + '/test', { version, cases })).failed, 0)
+const chip = await api(world + '/chips', {
+  version, name: 'AND', inputs: [ids.a, ids.b], outputs: [ids.y]
+})
+assert.equal((await api('/chips/' + chip.id + '/test', { cases })).passed, 4)
+console.log(chip.id, chip.nands)
+```
+
+Il [test di integrazione](../tests/api.test.ts) usa esclusivamente HTTP per creare
+anche un latch, XOR, una cella di contatore e un PC a quattro bit. Eseguilo con
+`npm test -- tests/api.test.ts`. Il server di prova usa una porta libera e un database temporaneo.
+
+## Sessione e risorse
+
+| Metodo e percorso | Richiesta e risultato |
+|---|---|
+| POST /register, /login | `{username,password}`, risposta 204 e cookie HttpOnly `redstone_session` valido 7 giorni. Username di 3–24 lettere ASCII, cifre o underscore, password di 8–128 caratteri. |
+| POST /logout | Invalida il cookie, 204. |
+| POST /worlds | `{"name":"PC4"}`, 201 con `{id,name}`. Versione iniziale 0. |
+| GET /worlds | Array di `{id,name,version}` dell'account. |
+| GET /worlds/:id | Ultimo checkpoint con `id,name,version,tick,rate,running,stable` e circuito. |
+| GET /chips | Array dei chip disponibili nell'inventario privato. |
+| GET /chips/:id | Metadati e circuito interno, allo stato iniziale prima del primo tick. |
+| POST /worlds/:id/validate | `{}` per il circuito salvato, oppure un blueprint. Restituisce `valid,version,warnings` e le eventuali mappature. Non scrive. |
+| POST /worlds/:id/blueprint | Applica un batch atomico o lo verifica con `dryRun:true`. |
+| POST /worlds/:id/simulate | Esegue `steps`, restituisce misure e assertion. |
+| POST /worlds/:id/test, /chips/:id/test | Esegue `cases` indipendenti, senza salvare. |
+| POST /worlds/:id/chips | Crea un chip privato (201) o ne anticipa i metadati (200). |
+
+Le risorse richiedono la sessione, tranne registrazione e login. Se invii `Origin`
+deve corrispondere all'host. Il server determina l'utente dal cookie.
+I nomi hanno al massimo 48 caratteri. Un ID di inventario come `chip-3` vale
+solo nel proprio account ed è diverso dall'ID numerico di una pubblicazione.
+
+**Concorrenza.** Fornisci `version` dal GET per blueprint, creazione di chip e
+simulazioni persistenti. È facoltativa nelle prove isolate e viene verificata se
+presente per un mondo. Un salvataggio del mondo incrementa la versione, anche nel
+gioco. La creazione di un chip lascia la versione del mondo invariata. Le letture
+di stanze attive vedono l'ultimo salvataggio, che può precedere i tick in corso.
+Un'unica istanza server coordina prenotazioni, worker e scritture REST.
+Su 409 attendi la chiusura della stanza o dell'operazione, rileggi il mondo e
+riconcilia il piano prima di riprovare.
+
+## Geometria e segnali
+
+- `pos:[x,y,z]` indica una cella intera, con Y verticale e terreno a 0.
+  Coordinate tra −100000 e 100000, Y sempre non negativa. `rotation` vale 0, 1, 2 o 3.
+  A 0 i segnali vanno da −X a +X. Ogni quarto di giro trasforma `[x,y,z]` in `[-z,y,x]`.
+- Il catalogo riporta `id,name,inputs,outputs,dimensions,pins,nands,dependencies`.
+  Le dimensioni in celle sono locali, prima della rotazione. Il chip occupa
+  `max(1,inputs,outputs)` celle lungo +Z locale. Le dipendenze sono ID diretti.
+  Ogni pin ha `id,name,output,offset,dir` e il `block` della porta interna.
+- Il circuito contiene `components` con `id,kind,pos,rotation,name?`, pin con
+  posizione assoluta, `net,value` e, sulle leve, `state` richiesto. `connections`
+  ha `id,from,to,bends,path,net,value`. Un estremo è `{type:"pin",block,pin}`
+  o `{type:"junction",id}`. `junctions` riporta `id,pos,net,value`.
+  `path` è il percorso ortogonale disegnato, estremi inclusi.
+- `gates` contiene le NAND espanse con ID gerarchico e indici di rete `a,b,out`.
+  `nets.count` include tutte le reti, le prime `nets.visible` sono visibili.
+  Gli indici partono da 0 e possono cambiare dopo ogni modifica strutturale.
+- Leva `Y`, lampada `A`, NAND `A,B → Y`, chip `I1,I2,… → O1,O2,…`.
+  ID e nomi sono sensibili alle maiuscole. Gli ID hanno precedenza. Se un nome
+  individua più pin, usa l'ID.
+
+## Blueprint e correzioni
+
+`mode` è obbligatorio. `append` parte dal circuito esistente, `replace` lo svuota
+prima di applicare il piano. I campi a elenco omessi equivalgono a elenchi vuoti.
+La sequenza è `remove`, `update`, `components`, `connections`.
+Una singola compilazione verifica il batch. Un errore scarta tutto.
+
+- `remove` contiene ID reali di blocchi o fili. Togliendo un blocco si rimuovono
+  anche i fili incidenti. `update` cambia `pos`, `rotation` o il `name` di una
+  leva o lampada. Per sostituire un filo rimuovilo e aggiungi la nuova connessione nello stesso batch.
+- Ogni nuovo componente ha un simbolo locale (lettere ASCII, cifre, `_`, `-`,
+  inizia con una lettera o `_`, massimo 48 caratteri) e `kind` oppure `chip`
+  per ID o nome. Esempio `{"id":"g","chip":"AND","pos":[3,0,0],"rotation":0}`.
+  Nei collegamenti usa `g.I1`, `g.A` oppure l'ID reale di un blocco già presente.
+- `["a.Y","g.I1"]` equivale a `{"from":"a.Y","to":"g.I1"}`. `to` accetta anche
+  un elenco. Il router raggruppa i rami automatici dalla stessa sorgente,
+  aggira i componenti e tenta ponti sopra reti diverse. `bends` richiede punti
+  intermedi assoluti, anche frazionari, percorsi nell'ordine indicato. Evita
+  punti nel terreno o dentro un componente. Il router è euristico e segue
+  l'ordine del batch. Se non trova un passaggio, aumenta la spaziatura o fissa le curve.
+- Per diramare un filo usa come `from` l'ID di una giunzione o
+  `{"wire":"w7","segment":0,"pos":[2,0.43,0]}`. Il punto viene proiettato sul
+  segmento indicizzato da 0 in `path`. Puoi usare il simbolo di un filo precedente
+  del batch (prima destinazione). La divisione crea un nuovo tratto.
+- La risposta contiene `valid,dryRun,version,ids,wires,warnings`. `ids` mappa i
+  simboli ai blocchi reali, `wires` quelli dei collegamenti agli array dei fili
+  verso le destinazioni. Rileggi il mondo per tronchi e giunzioni.
+  Gli ID restituiti da una prova sono provvisori.
+
+Esempio di modifica per un mondo con gli ID indicati, da provare prima su `/validate`.
+
+```json
+{
+  "mode": "append", "version": 3,
+  "remove": ["w7"],
+  "update": [{"id":"b2","name":"Somma","pos":[6,0,2]}],
+  "connections": [{"from":"b1.Y","to":"b2.A","bends":[[2,0.43,0],[2,0.43,2]]}]
+}
+```
+
+## Simulazione e test
+
+Ogni richiesta riparte dal checkpoint, inclusi gli eventi pendenti. Un tick applica
+le leve e gli eventi simultanei, poi programma le variazioni delle NAND per il
+tick seguente. I fili non aggiungono ritardo. `rate` è la frequenza obiettivo
+nel gioco. Nell'API il tempo avanza solo tramite gli step.
+
+```json
+{
+  "persist": false, "maxTicks": 2000, "settleTicks": 100,
+  "steps": [
+    {"set":{"Reset":1,"Cin":1},"settle":true},
+    {"pulse":"Prepara"},{"pulse":"Avanza","snapshot":true},
+    {"set":{"Reset":0},"settle":true},
+    {"pulse":"Prepara"},{"pulse":"Avanza"},
+    {"read":["Q0","net:0"],"expect":{"Q0":1,"Q1":0,"Q2":0,"Q3":0}}
+  ]
+}
+```
+
+Ordine nello step, con tutti i campi facoltativi e almeno uno presente.
+
+1. `set` assegna 0 o 1 per ID o nome della leva. Senza avanzamento il pin conserva il valore precedente.
+2. `ticks` avanza di N tick. `settle:true` attende la coda eventi vuota.
+3. `pulse` porta la leva a 1 e poi a 0, attendendo entrambe le propagazioni.
+   Se era già alta la porta prima a 0 e attende.
+4. `read` seleziona lampade, ingressi, pin (`b4.I2`), fili (`w7`), giunzioni
+   (`j6`) o reti (`net:12`). `snapshot:true` include tutte le lampade per ID.
+5. `expect` verifica i segnali richiesti sullo stato corrente senza avanzare.
+
+Risposta `passed,tick,ticks,stable,outputs,snapshots,persisted,version`, con
+`tick` assoluto, `ticks` consumati e snapshot `{step,tick,values}`. Solo
+`persist:true` con esito positivo scrive. In caso di fallimento il caso si ferma
+e al posto di `outputs` restituisce `step` da 0, `inputs` correnti per ID,
+`expected,actual,reason` (`assertion`, `unstable` o `tick_limit`).
+
+`/test` accetta `{"cases":[{"name":"11","inputs":{"A":1,"B":1},"expect":{"Y":1}}]}`.
+Ogni caso riparte indipendente. `inputs` imposta e stabilizza prima degli eventuali
+`steps`. Senza step il circuito si stabilizza anche se gli ingressi sono omessi.
+Occorre almeno una assertion nello step o nel caso. Su chip usa i pin esterni
+per nome o ID, senza creare mondi. La risposta contiene `executed,passed,failed,ticks,results`.
+Ogni risultato include `index`, eventuale `name` e misure come in simulazione.
+Un'assertion falsa restituisce HTTP 200 con risultato negativo.
+
+## Estrazione e limiti
+
+`POST /worlds/:id/chips` accetta ad esempio
+`{"name":"AND","version":1,"dryRun":true,"region":[[0,0,-1],[9,0,1]],"inputs":["A","B"],"outputs":[{"id":"Y","name":"Risultato"}]}`.
+Senza `region` prende tutto il mondo. I due angoli sono inclusivi. Come in
+`/create-chip`, includi le impronte intere e le giunzioni necessarie. Restano
+solo i fili con entrambi gli estremi interni. Gli elenchi, se presenti, devono
+coprire esattamente ogni porta del tipo. Altrimenti vale l'ordine di posa.
+Restituisce metadati del chip, `warnings,dryRun,version`. Il chip resta privato.
+
+- Corpo massimo 1 MiB per i nuovi POST, 4 KiB per login e creazione mondo.
+  180 richieste al minuto per IP sui circuiti, 12 tentativi di autenticazione.
+- Per batch, 2048 componenti aggiunti, 4096 connessioni espanse, 128 curve per filo.
+  Limiti aggiuntivi su dimensione compilata e tempo di routing.
+- Fino a 4096 step per sequenza e 4096 casi. `maxTicks` condiviso per richiesta
+  (default e massimo 100000), `settleTicks` per stabilizzazione (default 1024).
+  Budget aggiuntivi su eventi, copie di stato e 100000 letture.
+- Errori di validazione `{valid:false,errors:[{code,message,refs,hint,path?}]}`.
+  La verifica si ferma al primo errore bloccante. I warning `floating`, `unused`
+  e `feedback` non impediscono di salvare. Il feedback segnala un ciclo possibile,
+  anche in una memoria funzionante.
+- HTTP 400 formato, 401 sessione, 403 origine, 404 risorsa assente o altrui,
+  409 conflitto, 413 limite, 422 circuito o riferimento non valido, 428 versione
+  mancante, 429 frequenza o coda. Gli errori HTTP generali includono `message`.
