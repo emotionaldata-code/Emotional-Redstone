@@ -1,5 +1,5 @@
 import { compile, compileChip, type ChipSchema } from './compiler'
-import { Simulator } from './simulator'
+import { Simulator, type Simulation } from './simulator'
 import {
   cleanBends, closestPoint, emptyLayout, endpointKey, endpointPosition, key, lengthSquared,
   localPins, MAX_NAME_LENGTH, occupancy, turn,
@@ -41,30 +41,37 @@ export class Library {
   }
 }
 
-type Edit = { layout: Layout; serial: number }
+export type Edit = { layout: Layout; serial: number }
 
 export class Lab {
-  layout = emptyLayout()
-  cells = new Map<string, Block>()
+  layout: Layout
+  cells: Map<string, Block>
   sim: Simulator
-  private serial = 0
+  private serial: number
 
-  constructor(readonly library = new Library()) {
-    this.sim = new Simulator(compile(this.layout, library.chips, library.schemas))
+  constructor(readonly library = new Library(), saved?: Edit, simulation?: Simulation) {
+    this.layout = saved?.layout ?? emptyLayout()
+    this.serial = saved?.serial ?? 0
+    this.cells = occupancy(this.layout.blocks.values(), library.chips)
+    this.sim = new Simulator(compile(this.layout, library.chips, library.schemas), undefined, simulation)
   }
+
+  checkpoint(): Edit { return { layout: this.layout, serial: this.serial } }
 
   private edit(): Edit {
     return {
       layout: {
-        blocks: new Map(this.layout.blocks), wires: new Map(this.layout.wires),
+        blocks: this.layout.blocks, wires: new Map(this.layout.wires),
         junctions: new Map(this.layout.junctions)
       },
       serial: this.serial
     }
   }
 
-  private commit(edit: Edit, cells = this.cells) {
-    const graph = compile(edit.layout, this.library.chips, this.library.schemas)
+  private commit(edit: Edit) {
+    const sameBlocks = edit.layout.blocks === this.layout.blocks
+    const cells = sameBlocks ? this.cells : occupancy(edit.layout.blocks.values(), this.library.chips)
+    const graph = compile(edit.layout, this.library.chips, this.library.schemas, sameBlocks ? this.sim.graph.plan : undefined)
     this.sim = new Simulator(graph, this.sim)
     this.layout = edit.layout
     this.cells = cells
@@ -73,6 +80,7 @@ export class Lab {
 
   placeMany(items: Placement[]): Block[] {
     const edit = this.edit()
+    edit.layout.blocks = new Map(this.layout.blocks)
     const blocks = items.map(({ kind, pos, rotation = 0 }): Block => {
       if (pos.length !== 3 || !pos.every(Number.isSafeInteger) || pos[1] < 0 || !Number.isInteger(rotation))
         throw Error('Posizione o rotazione non valida.')
@@ -81,7 +89,7 @@ export class Lab {
       edit.layout.blocks.set(block.id, block)
       return block
     })
-    this.commit(edit, occupancy(edit.layout.blocks.values(), this.library.chips))
+    this.commit(edit)
     return blocks
   }
 
@@ -90,11 +98,11 @@ export class Lab {
   }
 
   rotate(id: string) {
-    const edit = this.edit()
-    const block = edit.layout.blocks.get(id)
+    const block = this.layout.blocks.get(id)
     if (!block) throw Error('Il componente non esiste più.')
-    edit.layout.blocks.set(id, { ...block, rotation: turn(block.rotation + 1) })
-    this.commit(edit, occupancy(edit.layout.blocks.values(), this.library.chips))
+    const blocks = new Map(this.layout.blocks).set(id, { ...block, rotation: turn(block.rotation + 1) })
+    this.cells = occupancy(blocks.values(), this.library.chips)
+    this.layout = { ...this.layout, blocks }
   }
 
   renamePort(id: string, value: string) {
@@ -109,7 +117,9 @@ export class Lab {
 
   remove(id: string) {
     const edit = this.edit()
-    if (edit.layout.blocks.delete(id)) {
+    if (this.layout.blocks.has(id)) {
+      edit.layout.blocks = new Map(this.layout.blocks)
+      edit.layout.blocks.delete(id)
       for (const wire of edit.layout.wires.values()) {
         if ([wire.from, wire.to].some(end => end.type === 'pin' && end.block === id))
           edit.layout.wires.delete(wire.id)
@@ -121,7 +131,7 @@ export class Lab {
       used.add(endpointKey(wire.to))
     }
     for (const id of edit.layout.junctions.keys()) if (!used.has(id)) edit.layout.junctions.delete(id)
-    this.commit(edit, occupancy(edit.layout.blocks.values(), this.library.chips))
+    this.commit(edit)
   }
 
   private attach(edit: Edit, target: Attachment): Endpoint {

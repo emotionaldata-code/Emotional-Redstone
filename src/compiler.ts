@@ -1,11 +1,10 @@
 import { endpointKey, localPins, type Catalogue, type Chip, type Layout } from './world'
 
 class Nets {
-  private parents: number[] = []
-  add(): number {
-    const index = this.parents.length
-    this.parents.push(index)
-    return index
+  private parents: Int32Array
+  constructor(size: number) {
+    this.parents = new Int32Array(size)
+    for (let i = 0; i < size; i++) this.parents[i] = i
   }
   root(n: number): number {
     while (this.parents[n] !== n) {
@@ -25,56 +24,80 @@ export type ChipSchema = {
   gates: readonly Readonly<Gate>[]
   access: readonly number[]
 }
-export type Graph = {
-  count: number
+type Gates = { a: Int32Array; b: Int32Array; outputs: Int32Array }
+type Plan = Gates & {
+  pins: Map<string, number>
+  levers: Map<string, number>
+  ranges: Map<string, { start: number; end: number }>
   gateIds: string[]
-  a: Int32Array
-  b: Int32Array
-  outputs: Int32Array
+  ports: number
+  internal: number
+}
+export type Graph = Gates & {
+  plan: Plan
+  count: number
   levers: Map<string, number>
   contacts: Map<string, number>
   wires: Map<string, number>
   drivers: Map<number, string>
-  visible: Uint8Array
+  ports: number
   fanout: { offsets: Uint32Array; groups: Uint32Array; a: Uint32Array; b: Uint32Array }
 }
 
-function flatten(layout: Layout, catalogue: Catalogue, schemas: ReadonlyMap<string, ChipSchema>, chip?: Chip) {
-  const nets = new Nets()
-  const contacts = new Map<string, number>()
-  const gates: Gate[] = []
+// A wire edit only changes port connectivity. Keep internal nets as negative
+// offsets so they can follow the visible nets in the original checkpoint order.
+function prepare(layout: Layout, catalogue: Catalogue, schemas: ReadonlyMap<string, ChipSchema>): Plan {
+  let size = 0
+  for (const { kind } of layout.blocks.values()) {
+    size += kind === 'nand' ? 1 : schemas.get(kind)?.gates.length ?? 0
+  }
+  const a = new Int32Array(size)
+  const b = new Int32Array(size)
+  const outputs = new Int32Array(size)
+  const pins = new Map<string, number>()
   const levers = new Map<string, number>()
-  const wires = new Map<string, number>()
-  for (const block of layout.blocks.values()) {
-    const pins = localPins(block.kind, catalogue)
-    const local = pins.map(p => {
-      const index = nets.add()
-      contacts.set(block.id + ':' + p.id, index)
-      return index
+  const ranges: Plan['ranges'] = new Map()
+  const gateIds: string[] = []
+  let ports = 0
+  let internal = 0
+  const empty = new Int32Array(0)
+  for (const { id, kind } of layout.blocks.values()) {
+    const child = schemas.get(kind)
+    const indices = child ? new Int32Array(child.count) : empty
+    const local = localPins(kind, catalogue).map((pin, i) => {
+      // A pass-through chip may expose the same net on multiple pins.
+      const net = child ? (indices[child.access[i]] ||= ++ports) : ++ports
+      pins.set(id + ':' + pin.id, net)
+      return net
     })
-    switch (block.kind) {
-      case 'lever':
-        levers.set(block.id, local[0])
-        break
-      case 'lamp':
-        break
-      case 'nand':
-        gates.push({ id: block.id, a: local[0], b: local[1], out: local[2] })
-        break
-      default: {
-        const child = schemas.get(block.kind)!
-        const indices = Array.from({ length: child.count }, () => nets.add())
-        child.access.forEach((net, i) => nets.join(indices[net], local[i]))
-        for (const gate of child.gates) {
-          gates.push({
-            id: block.id + '/' + gate.id, a: indices[gate.a],
-            b: indices[gate.b], out: indices[gate.out]
-          })
-        }
+    if (kind === 'lever') levers.set(id, local[0])
+    const start = gateIds.length
+    if (kind === 'nand') {
+      a[start] = local[0]
+      b[start] = local[1]
+      outputs[start] = local[2]
+      gateIds.push(id)
+    } else if (child) {
+      for (const gate of child.gates) {
+        const i = gateIds.length
+        a[i] = (indices[gate.a] ||= --internal)
+        b[i] = (indices[gate.b] ||= --internal)
+        outputs[i] = (indices[gate.out] ||= --internal)
+        gateIds.push(id + '/' + gate.id)
       }
     }
+    if (gateIds.length > start) ranges.set(id, { start, end: gateIds.length })
   }
-  for (const id of layout.junctions.keys()) contacts.set(id, nets.add())
+  return { pins, levers, ranges, gateIds, ports, internal: -internal, a, b, outputs }
+}
+
+function wire(layout: Layout, plan: Plan) {
+  const size = plan.ports + layout.junctions.size + 1
+  const nets = new Nets(size)
+  const contacts = new Map(plan.pins)
+  const wires = new Map<string, number>()
+  let junction = plan.ports
+  for (const id of layout.junctions.keys()) contacts.set(id, ++junction)
   for (const wire of layout.wires.values()) {
     const from = contacts.get(endpointKey(wire.from))
     const to = contacts.get(endpointKey(wire.to))
@@ -82,84 +105,88 @@ function flatten(layout: Layout, catalogue: Catalogue, schemas: ReadonlyMap<stri
     nets.join(from, to)
     wires.set(wire.id, from)
   }
-  const compact = new Map<number, number>()
-  function net(index: number) {
+  const compact = new Int32Array(size).fill(-1)
+  let ports = 0
+  for (const [id, index] of contacts) {
     const root = nets.root(index)
-    let id = compact.get(root)
-    if (id === undefined) {
-      id = compact.size
-      compact.set(root, id)
-    }
-    return id
+    if (compact[root] < 0) compact[root] = ports++
+    compact[index] = compact[root]
+    contacts.set(id, compact[index])
   }
-  for (const [id, index] of contacts) contacts.set(id, net(index))
-  for (const [id, index] of wires) wires.set(id, net(index))
-  for (const [id, index] of levers) levers.set(id, net(index))
-  for (const gate of gates) {
-    gate.a = net(gate.a)
-    gate.b = net(gate.b)
-    gate.out = net(gate.out)
-  }
-  // Project levers reserve input drivers. They disappear when the chip is instantiated.
+  for (const [id, index] of wires) wires.set(id, compact[index])
+  const levers = new Map<string, number>()
   const drivers = new Map<number, string>()
   function drive(net: number, id: string) {
     if (drivers.has(net)) throw Error('La rete ha già un’uscita pilota.')
     drivers.set(net, id)
   }
-  for (const [id, net] of levers) drive(net, id)
-  for (const gate of gates) drive(gate.out, gate.id)
-  const access = chip ? [
-    ...chip.inputOrder.map(id => levers.get(id)!),
-    ...chip.outputOrder.map(id => contacts.get(id + ':A')!)
-  ] : []
-  return { count: compact.size, gates, contacts, wires, levers, drivers, access }
+  for (const [id, index] of plan.levers) {
+    levers.set(id, compact[index])
+    drive(compact[index], id)
+  }
+  // Internal drivers were already checked when compiling the child.
+  const a = new Int32Array(plan.a.length)
+  const b = new Int32Array(plan.b.length)
+  const outputs = new Int32Array(plan.outputs.length)
+  const net = (index: number) => index < 0 ? ports - 1 - index : compact[index]
+  for (let i = 0; i < outputs.length; i++) {
+    a[i] = net(plan.a[i])
+    b[i] = net(plan.b[i])
+    outputs[i] = net(plan.outputs[i])
+    if (outputs[i] < ports) drive(outputs[i], plan.gateIds[i])
+  }
+  return { count: ports + plan.internal, ports, a, b, outputs, contacts, wires, levers, drivers }
 }
 
 export function compileChip(chip: Chip, catalogue: Catalogue, schemas: ReadonlyMap<string, ChipSchema>): ChipSchema {
-  const { count, gates, access } = flatten(chip.layout, catalogue, schemas, chip)
+  const plan = prepare(chip.layout, catalogue, schemas)
+  const { count, a, b, outputs, levers, contacts } = wire(chip.layout, plan)
+  const access = [
+    ...chip.inputOrder.map(id => levers.get(id)!),
+    ...chip.outputOrder.map(id => contacts.get(id + ':A')!)
+  ]
+  const gates = plan.gateIds.map((id, i) => ({ id, a: a[i], b: b[i], out: outputs[i] }))
   return { count, gates, access }
 }
 
-export function compile(layout: Layout, catalogue: Catalogue, schemas: ReadonlyMap<string, ChipSchema>): Graph {
-  const { count, gates, contacts, wires, levers, drivers } = flatten(layout, catalogue, schemas)
-  // A net touches a word at most once. Consecutive gates share the same record
-  // even when that net drives both sides or only some of the positions.
-  type Target = { group: number; a: number; b: number }
-  const readers: Target[][] = Array.from({ length: count }, () => [])
-  function add(net: number, group: number, bit: number, side: 'a' | 'b') {
-    const targets = readers[net]
-    let target = targets.at(-1)
-    if (target?.group !== group) {
-      target = { group, a: 0, b: 0 }
-      targets.push(target)
-    }
-    target[side] |= bit
-  }
-  gates.forEach((gate, index) => {
-    const group = index >>> 5
-    const bit = 1 << (index & 31)
-    add(gate.a, group, bit, 'a')
-    add(gate.b, group, bit, 'b')
-  })
+// Count distinct 32-gate words per net, then fill their masks in place.
+function fanout(count: number, { a, b }: Gates) {
   const offsets = new Uint32Array(count + 1)
-  for (let net = 0; net < count; net++) offsets[net + 1] = offsets[net] + readers[net].length
-  const groups = new Uint32Array(offsets[count])
-  const a = new Uint32Array(groups.length)
-  const b = new Uint32Array(groups.length)
-  let index = 0
-  for (const targets of readers) {
-    for (const target of targets) {
-      groups[index] = target.group
-      a[index] = target.a
-      b[index++] = target.b
+  const last = new Int32Array(count).fill(-1)
+  for (let i = 0; i < a.length; i++) {
+    const group = i >>> 5
+    if (last[a[i]] !== group) {
+      last[a[i]] = group
+      offsets[a[i] + 1]++
+    }
+    if (last[b[i]] !== group) {
+      last[b[i]] = group
+      offsets[b[i] + 1]++
     }
   }
-  const visible = new Uint8Array(count)
-  for (const net of contacts.values()) visible[net] = 1
+  for (let net = 0; net < count; net++) offsets[net + 1] += offsets[net]
+  const groups = new Uint32Array(offsets[count])
+  const left = new Uint32Array(groups.length)
+  const right = new Uint32Array(groups.length)
+  last.set(offsets.subarray(0, count))
+  function add(net: number, gate: number, side: Uint32Array) {
+    const group = gate >>> 5
+    if (last[net] === offsets[net] || groups[last[net] - 1] !== group) groups[last[net]++] = group
+    side[last[net] - 1] |= 1 << (gate & 31)
+  }
+  for (let i = 0; i < a.length; i++) {
+    add(a[i], i, left)
+    add(b[i], i, right)
+  }
+  return { offsets, groups, a: left, b: right }
+}
+
+export function compile(
+  layout: Layout, catalogue: Catalogue, schemas: ReadonlyMap<string, ChipSchema>,
+  plan = prepare(layout, catalogue, schemas)
+): Graph {
+  const graph = wire(layout, plan)
   return {
-    count, contacts, wires, levers, drivers, visible, gateIds: gates.map(g => g.id),
-    a: Int32Array.from(gates, g => g.a), b: Int32Array.from(gates, g => g.b),
-    outputs: Int32Array.from(gates, g => g.out),
-    fanout: { offsets, groups, a, b }
+    ...graph, plan, fanout: fanout(graph.count, graph)
   }
 }

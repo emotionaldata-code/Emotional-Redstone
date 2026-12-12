@@ -19,7 +19,9 @@ describe('Geometria e reti esplicite', () => {
     lab.sim.toggle(a.id)
     lab.sim.step()
     expect(lab.signal(screen, 'A')).toBe(0)
+    const plan = lab.sim.graph.plan
     const main = lab.connect(pin(a, 'Y'), pin(x, 'A'), [[2, 0.43, 0]])
+    expect(lab.sim.graph.plan).toBe(plan)
     const crossing = lab.connect(pin(b, 'Y'), pin(y, 'A'), [[2, 0.43, 0]])
     expect(lab.signal(x, 'A')).toBe(1)
     expect(lab.signal(y, 'A')).toBe(0)
@@ -38,6 +40,7 @@ describe('Geometria e reti esplicite', () => {
     expect(lab.layout).toBe(snapshot)
     expect(lab.sim).toBe(simulator)
     lab.remove(wire)
+    expect(lab.sim.graph.plan).toBe(plan)
     expect([lab.signal(x, 'A'), lab.signal(branch, 'A')]).toEqual([1, 0])
     lab.connect(pin(y, 'A'), pin(other, 'A'))
     lab.sim.toggle(b.id)
@@ -106,7 +109,9 @@ describe('Geometria e reti esplicite', () => {
     lab.sim.toggle(c.id)
     lab.sim.step()
     expect([lab.signal(x, 'A'), lab.signal(y, 'A')]).toEqual([0, 1])
+    const sim = lab.sim
     lab.rotate(b.id)
+    expect(lab.sim).toBe(sim)
     expect(lab.cells.get('1,0,0')?.id).toBe(b.id)
     expect(lab.cells.get('0,0,1')).toBeUndefined()
     expect([lab.signal(x, 'A'), lab.signal(y, 'A')]).toEqual([0, 1])

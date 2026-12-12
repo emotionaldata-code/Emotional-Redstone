@@ -2,6 +2,7 @@ import type { Graph } from './compiler'
 
 export type Evaluation = 'auto' | 'scalar' | 'word'
 export type Work = { scalar: number; groups: number; packed: number; changed: number; fanout: number }
+export type Simulation = { tick: number; values: number[]; levers: [string, number][]; pending: number[] }
 
 const popcount = (bits: number) => {
   bits -= (bits >>> 1) & 0x55555555
@@ -31,8 +32,8 @@ export class Simulator {
   private next: Int32Array
   private pendingCount = 0
 
-  constructor(readonly graph: Graph, previous?: Simulator) {
-    this.values = new Uint8Array(graph.count)
+  constructor(readonly graph: Graph, previous?: Simulator, saved?: Simulation) {
+    this.values = saved ? Uint8Array.from(saved.values) : new Uint8Array(graph.count)
     this.leverEvents = new Int32Array(graph.levers.size)
     this.leverSlots = new Int32Array(graph.count).fill(-1)
     const size = graph.outputs.length
@@ -46,10 +47,8 @@ export class Simulator {
     this.groups = new Uint32Array(words)
     this.current = new Int32Array(size)
     this.next = new Int32Array(size)
-    const old = previous?.graph
-    const oldGates = new Map(old?.gateIds.map((id, i) => [id, i]))
-    const oldIndices = Int32Array.from(graph.gateIds, id => oldGates.get(id) ?? -1)
-    if (previous && old) {
+    if (previous) {
+      const old = previous.graph
       this.tick = previous.tick
       for (const [id, net] of graph.levers) {
         const desired = previous.levers.get(id) ?? 0
@@ -58,15 +57,24 @@ export class Simulator {
         if (oldNet !== undefined) this.values[net] = previous.values[oldNet]
         if (desired !== this.values[net]) this.queueLever(net, desired)
       }
-      for (let i = 0; i < size; i++) {
-        const oldIndex = oldIndices[i]
-        if (oldIndex >= 0) this.values[graph.outputs[i]] = previous.values[old.outputs[oldIndex]]
+      // Instances are immutable. Their NANDs keep their order even when
+      // removing another block shifts the entire range.
+      for (const [id, { start, end }] of graph.plan.ranges) {
+        const range = old.plan.ranges.get(id)
+        if (!range) continue
+        for (let i = start; i < end; i++) {
+          this.values[graph.outputs[i]] = previous.values[old.outputs[range.start + i - start]]
+        }
       }
-      // Carry scheduled changes by primitive identity, independent of net numbering.
-      for (let i = 0; i < previous.pendingCount; i++) {
-        const event = previous.next[i]
-        const id = old.gateIds[event >>> 1]
-        oldGates.set(id, ~event)
+    }
+    if (saved) {
+      this.tick = saved.tick
+      this.next.set(saved.pending)
+      this.pendingCount = saved.pending.length
+      for (const [id, bit] of saved.levers) {
+        this.levers.set(id, bit)
+        const net = graph.levers.get(id)!
+        if (bit !== this.values[net]) this.queueLever(net, bit)
       }
     }
     for (let i = 0; i < size; i++) {
@@ -78,15 +86,18 @@ export class Simulator {
       if (a) this.left[group] |= mask
       if (b) this.right[group] |= mask
       if (out) this.output[group] |= mask
-      const oldIndex = oldIndices[i]
-      if (previous && old && oldIndex >= 0 &&
-          previous.values[old.a[oldIndex]] === a && previous.values[old.b[oldIndex]] === b) {
-        const event = oldGates.get(graph.gateIds[i])!
-        if (event < 0) this.enqueue(i, ~event & 1)
-      } else {
-        const value = 1 ^ (a & b)
-        if (value !== out) this.enqueue(i, value)
-      }
+      if (saved) continue
+      // A NAND has exactly one tick of delay. Its pending output is fully
+      // determined by the current inputs, including after a wire edit.
+      const value = 1 ^ (a & b)
+      if (value !== out) this.enqueue(i, value)
+    }
+  }
+
+  checkpoint(): Simulation {
+    return {
+      tick: this.tick, values: [...this.values], levers: [...this.levers],
+      pending: [...this.next.subarray(0, this.pendingCount)]
     }
   }
 
@@ -131,6 +142,23 @@ export class Simulator {
       }
     }
     changed?.(net, value)
+  }
+
+  advance(ticks: number, budgetMs?: number): [number, number][] {
+    const changed = new Map<number, number>()
+    const collect = (net: number, bit: number) => { if (net < this.graph.ports) changed.set(net, bit) }
+    const deadline = budgetMs === undefined ? Infinity : performance.now() + budgetMs
+    for (let i = 0; i < ticks; i++) {
+      if (!this.pendingCount && !this.leverCount) {
+        this.tick += ticks - i
+        const work = this.work
+        work.scalar = work.groups = work.packed = work.changed = work.fanout = 0
+        break
+      }
+      this.step('auto', collect)
+      if (budgetMs !== undefined && performance.now() >= deadline) break
+    }
+    return [...changed]
   }
 
   step(mode: Evaluation = 'auto', changed?: (net: number, value: number) => void) {

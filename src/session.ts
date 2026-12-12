@@ -54,12 +54,8 @@ export class Session {
   }
 
   private advance(ticks: number, request?: number): Update {
-    const values = new Map<number, number>()
-    const { sim } = this.active.lab
-    const { visible } = sim.graph
-    const dirty = (net: number, value: number) => { if (visible[net]) values.set(net, value) }
-    for (let i = 0; i < ticks; i++) sim.step('auto', dirty)
-    return { ...this.header(request), type: 'signals', values: [...values] }
+    const values = this.active.lab.sim.advance(ticks)
+    return { ...this.header(request), type: 'signals', values }
   }
 
   frame(ms: number): Update | undefined {
