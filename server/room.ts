@@ -37,6 +37,7 @@ type Join = z.infer<typeof options>
 type Player = { owner: number; worldId: string }
 type WorldClient = Client<{ auth: Player; messages: { update: WorldUpdate } }>
 
+const writing = new Set<string>()
 const occupied = new Map<string, WorldRoom>()
 
 export class WorldRoom extends Room<{ client: WorldClient }> {
@@ -55,7 +56,20 @@ export class WorldRoom extends Room<{ client: WorldClient }> {
     return { owner: player.id, worldId: join.data.worldId }
   }
 
-  static isOpen(worldId: string) { return occupied.has(worldId) }
+  static isOpen(worldId: string) { return occupied.has(worldId) || writing.has(worldId) }
+
+  // Register before the first await, on the same thread as onCreate and DELETE.
+  static async write<T>(id: string, run: () => Promise<T>) {
+    if (this.isOpen(id)) return
+    writing.add(id)
+    try { return await run() } finally { writing.delete(id) }
+  }
+
+  static syncInventory(owner: number, except?: WorldRoom) {
+    for (const room of occupied.values()) {
+      if (room !== except && room.world?.owner === owner) room.sendToWorker('sync')
+    }
+  }
 
   static allowsConnection(roomId: string, owner: number) {
     const room = matchMaker.getLocalRoomById(roomId)
@@ -64,7 +78,7 @@ export class WorldRoom extends Room<{ client: WorldClient }> {
 
   async onCreate({ worldId }: Join) {
     // Colyseus runs static onAuth before creating the room. Options never supply an owner.
-    if (occupied.has(worldId)) throw new ServerError(409, 'Questo mondo è già aperto.')
+    if (WorldRoom.isOpen(worldId)) throw new ServerError(409, 'Questo mondo è già aperto.')
     const world = findWorld(worldId)
     if (!world) throw new ServerError(404, 'Mondo non trovato.')
     occupied.set(worldId, this)
@@ -93,9 +107,7 @@ export class WorldRoom extends Room<{ client: WorldClient }> {
     this.worker = worker
     worker.on('message', (message: WorldOutput) => {
       if (message === 'inventory') {
-        for (const room of occupied.values()) {
-          if (room !== this && room.world?.owner === world.owner) room.sendToWorker('sync')
-        }
+        WorldRoom.syncInventory(world.owner, this)
       } else if (this.worker === worker) client.send('update', message)
     })
     worker.on('error', error => console.error('Errore simulazione', world.id, error))
@@ -118,6 +130,6 @@ export class WorldRoom extends Room<{ client: WorldClient }> {
 
   async onDispose() {
     await this.onLeave()
-    if (this.world) occupied.delete(this.world.id)
+    if (this.world && occupied.get(this.world.id) === this) occupied.delete(this.world.id)
   }
 }

@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isMainThread } from 'node:worker_threads'
 import Database from 'better-sqlite3'
-import { and, asc, desc, eq, isNull } from 'drizzle-orm'
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 import { Library } from '../src/lab'
@@ -27,14 +27,21 @@ export const findWorld = (id: string) => db.select({ id: worlds.id, owner: world
 
 export type WorldRef = Pick<typeof worlds.$inferSelect, 'id' | 'owner'>
 
-export function loadSession({ id, owner }: WorldRef) {
-  const world = db.select({ saved: worlds.saved }).from(worlds)
+export function loadSession(ref: WorldRef) {
+  const result = readWorld(ref)
+  if (!result) throw Error('Mondo non trovato.')
+  return result.session
+}
+
+export function readWorld({ id, owner }: WorldRef) {
+  const world = db.select({ saved: worlds.saved, version: worlds.version, name: worlds.name }).from(worlds)
     .where(and(eq(worlds.id, id), eq(worlds.owner, owner))).get()
-  if (!world) throw Error('Mondo non trovato.')
+  if (!world) return
   const { saved } = world
-  return new Session(loadLibrary(owner), saved ? {
+  const session = new Session(loadLibrary(owner), saved ? {
     ...saved, circuit: { ...saved.circuit, layout: unpackLayout(saved.circuit.layout) }
   } : undefined)
+  return { id, name: world.name, version: world.version, session }
 }
 
 export function visitChip(id: number) {
@@ -53,10 +60,10 @@ export function deleteWorld(owner: number, id: string) {
   })
 }
 
-export function saveWorld(owner: number, id: string, checkpoint: Checkpoint) {
+export function saveWorld(owner: number, id: string, checkpoint: Checkpoint, version?: number) {
   const { circuit } = checkpoint
-  db.update(worlds).set({ saved: { ...checkpoint, circuit: { ...circuit, layout: packLayout(circuit.layout) } } })
-    .where(and(eq(worlds.owner, owner), eq(worlds.id, id))).run()
+  return db.update(worlds).set({ version: sql`${worlds.version} + 1`, saved: { ...checkpoint, circuit: { ...circuit, layout: packLayout(circuit.layout) } } })
+    .where(and(eq(worlds.owner, owner), eq(worlds.id, id), version === undefined ? undefined : eq(worlds.version, version))).run().changes
 }
 
 export function loadLibrary(owner: number, library = new Library()) {

@@ -21,6 +21,7 @@ export const worlds = sqliteTable('worlds', {
   id: text().primaryKey(),
   owner: integer().notNull().references(() => users.id),
   name: text().notNull(),
+  version: integer().notNull().default(0),
   saved: text({ mode: 'json' }).$type<SavedWorld>()
 }, table => [index('worlds_owner').on(table.owner)])
 
