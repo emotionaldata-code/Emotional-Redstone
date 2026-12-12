@@ -1,5 +1,11 @@
 import { endpointKey, localPins, type Catalogue, type Chip, type Layout } from './world'
 
+export class DriverConflict extends Error {
+  constructor(readonly first: string, readonly second: string) {
+    super('La rete ha già un’uscita pilota.')
+  }
+}
+
 class Nets {
   private parents: Int32Array
   constructor(size: number) {
@@ -118,7 +124,7 @@ function wire(layout: Layout, plan: Plan) {
   const levers = new Map<string, number>()
   const drivers = new Map<number, string>()
   function drive(net: number, id: string) {
-    if (drivers.has(net)) throw Error('La rete ha già un’uscita pilota.')
+    if (drivers.has(net)) throw new DriverConflict(drivers.get(net)!, id)
     drivers.set(net, id)
   }
   for (const [id, index] of plan.levers) {

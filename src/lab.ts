@@ -1,4 +1,4 @@
-import { compile, compileChip, type ChipSchema } from './compiler'
+import { compile, compileChip, type ChipSchema, type Graph } from './compiler'
 import { Simulator, type Simulation } from './simulator'
 import {
   cleanBends, closestPoint, emptyLayout, endpointKey, endpointPosition, key, lengthSquared,
@@ -43,6 +43,7 @@ export class Library {
   }
 }
 
+type Validate = (layout: Layout, graph: Graph) => void
 export type Edit = { layout: Layout; serial: number }
 
 export class Lab {
@@ -70,29 +71,35 @@ export class Lab {
     }
   }
 
-  private commit(edit: Edit) {
+  private commit(edit: Edit, validate?: Validate) {
     const sameBlocks = edit.layout.blocks === this.layout.blocks
     const cells = sameBlocks ? this.cells : occupancy(edit.layout.blocks.values(), this.library.chips)
     const graph = compile(edit.layout, this.library.chips, this.library.schemas, sameBlocks ? this.sim.graph.plan : undefined)
+    validate?.(edit.layout, graph)
     this.sim = new Simulator(graph, this.sim)
     this.layout = edit.layout
     this.cells = cells
     this.serial = edit.serial
   }
 
-  placeMany(items: Placement[]): Block[] {
+  batch<T>(build: (edit: Edit, place: (item: Placement) => Block,
+    connect: (from: Attachment, to: Attachment, bends?: Vec[]) => string) => T, validate?: Validate): T {
     const edit = this.edit()
     edit.layout.blocks = new Map(this.layout.blocks)
-    const blocks = items.map(({ kind, pos, rotation = 0 }): Block => {
+    const result = build(edit, ({ kind, pos, rotation = 0 }) => {
       if (pos.length !== 3 || !pos.every(Number.isSafeInteger) || pos[1] < 0 || !Number.isInteger(rotation))
         throw Error('Posizione o rotazione non valida.')
       localPins(kind, this.library.chips)
       const block = { id: 'b' + ++edit.serial, kind, pos: [...pos] as Vec, rotation: turn(rotation) }
       edit.layout.blocks.set(block.id, block)
       return block
-    })
-    this.commit(edit)
-    return blocks
+    }, (from, to, bends = []) => this.addWire(edit, from, to, bends))
+    this.commit(edit, validate)
+    return result
+  }
+
+  placeMany(items: Placement[]): Block[] {
+    return this.batch((_edit, place) => items.map(place))
   }
 
   place(item: Placement): Block {

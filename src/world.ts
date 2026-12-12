@@ -82,12 +82,19 @@ export function footprint(block: Pick<Block, 'kind' | 'pos' | 'rotation'>, catal
   return Array.from({ length: size }, (_, i) => plus(block.pos, rotate([0, 0, i], block.rotation)))
 }
 
+export class OccupiedCell extends Error {
+  constructor(readonly first: string, readonly second: string, readonly address: string) {
+    super('Una cella dell’impronta è occupata.')
+  }
+}
+
 export function occupancy(blocks: Iterable<Block>, catalogue: Catalogue): Map<string, Block> {
   const cells = new Map<string, Block>()
   for (const block of blocks) {
     for (const cell of footprint(block, catalogue)) {
       const address = key(cell)
-      if (cells.has(address)) throw Error('Una cella dell’impronta è occupata.')
+      const other = cells.get(address)
+      if (other) throw new OccupiedCell(other.id, block.id, address)
       cells.set(address, block)
     }
   }

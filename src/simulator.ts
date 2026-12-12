@@ -94,6 +94,8 @@ export class Simulator {
     }
   }
 
+  get stable() { return !this.pendingCount && !this.leverCount }
+
   checkpoint(): Simulation {
     return {
       tick: this.tick, values: [...this.values], levers: [...this.levers],

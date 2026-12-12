@@ -93,7 +93,7 @@ function bypass(obstacles: Bounds[], start: Vec, end: Vec) {
 }
 
 // Only turn at local obstacle faces. Height may change once, to the requested level.
-function detour(obstacles: Bounds[], start: Vec, end: Vec, min: Vec, max: Vec): Vec[] | undefined {
+function detour(obstacles: Bounds[], start: Vec, end: Vec, min: Vec, max: Vec, guard?: () => void): Vec[] | undefined {
   const tracks = axes.map(axis => {
     const values = new Set([start[axis], end[axis]])
     if (axis !== 1) {
@@ -108,6 +108,7 @@ function detour(obstacles: Bounds[], start: Vec, end: Vec, min: Vec, max: Vec): 
   const queue = [start]
   const previous = new Map<string, Vec | undefined>([[key(start), undefined]])
   for (const point of queue) {
+    guard?.()
     for (const [i, axis] of axes.entries()) {
       if (axis === 1 && point[1] === end[1]) continue
       const values = tracks[i]
@@ -137,7 +138,7 @@ export class WireRoutes {
   private readonly cache = new Map<Wire, Vec[]>()
   private readonly fixedLegs = new WeakMap<Vec, { path: Vec[]; turn: boolean }>()
 
-  constructor(private layout: Layout, private catalogue: Catalogue) {
+  constructor(private layout: Layout, private catalogue: Catalogue, private guard?: () => void) {
     for (const block of layout.blocks.values()) {
       // Joined chip cells form one continuous housing along the local Z axis.
       const last = footprint(block, catalogue).at(-1)!
@@ -199,7 +200,7 @@ export class WireRoutes {
     return best
   }
 
-  private anchor(end: Endpoint | Vec): [point: Vec, pin?: Vec] {
+  protected anchor(end: Endpoint | Vec): [point: Vec, pin?: Vec] {
     if (Array.isArray(end)) return [this.point(end)]
     const point = endpointPosition(this.layout, this.catalogue, end)
     if (end.type === 'junction') return [this.point(point)]
@@ -222,12 +223,13 @@ export class WireRoutes {
       const obstacles = this.nearby(min, max).filter(box =>
         axes.every(i => box.min[i] < max[i] && box.max[i] > min[i]))
       const path = direct(obstacles, start, end, turn ? zFirst : flatOrders) ??
-        bypass(obstacles, start, end) ?? detour(obstacles, start, end, min, max)
+        bypass(obstacles, start, end) ?? detour(obstacles, start, end, min, max, this.guard)
       if (path || !obstacles.some(box => horizontal.some(i => box.min[i] < min[i] || box.max[i] > max[i]))) return path
     }
   }
 
   path(from: Endpoint | Vec, bends: Vec[], to: Endpoint | Vec): Vec[] {
+    this.guard?.()
     const [start, startPin] = this.anchor(from)
     const [end, endPin] = this.anchor(to)
     const points: Vec[] = []
@@ -271,5 +273,59 @@ export class WireRoutes {
       this.cache.set(wire, points)
     }
     return points
+  }
+}
+
+// Reserve the geometry actually rendered by WireRoutes. Shared segments on the
+// same electrical net are legal. Other nets need room for both wire radii.
+type Segment = Bounds & { net: number; id: string }
+function segments(points: Vec[], net: number, id: string): Segment[] {
+  return points.slice(1).map((point, i) => {
+    const [min, max] = regionBounds([points[i], point])
+    return { min, max, net, id }
+  })
+}
+
+export class RoutedNets extends WireRoutes {
+  private reserved: Segment[] = []
+
+  reserve(points: Vec[], net: number, id: string) {
+    this.reserved.push(...segments(points, net, id))
+  }
+
+  conflict(points: Vec[], net: number) {
+    for (const { min, max } of segments(points, net, '')) {
+      const match = this.reserved.find(s => s.net !== net && axes.every(i =>
+        max[i] + 2 * clearance > s.min[i] && min[i] - 2 * clearance < s.max[i]))
+      if (match) return match.id
+    }
+  }
+
+  lead(end: Endpoint) { return this.anchor(end)[0] }
+
+  // First try a flat route. If another net crosses it, lift just the run
+  // between the two leads. Stagger the risers when a lead is already crowded.
+  automatic(wire: Wire, net: number) {
+    const flat = this.path(wire.from, [], wire.to)
+    if (flat.length && !this.conflict(flat, net)) return flat
+    const a = this.lead(wire.from)
+    const b = this.lead(wire.to)
+    for (let lane = 1; lane <= 24; lane++) {
+      const y = Math.max(a[1], b[1]) + lane * 0.125
+      for (const shift of [0, 0.25, 0.5, 0.75]) {
+        const rise = (p: Vec, end: Endpoint) => {
+          const pin = this.anchor(end)[1]
+          const axis = pin && pin[2] !== p[2] ? 2 : 0
+          const sign = pin ? Math.sign(p[axis] - pin[axis]) : Math.sign(b[axis] - a[axis])
+          return withCoordinate(p, axis, p[axis] + sign * shift)
+        }
+        const start = rise(a, wire.from)
+        const end = rise(b, wire.to)
+        const bends = [start, withCoordinate(start, 1, y), withCoordinate(end, 1, y), end]
+        const path = this.path(wire.from, bends, wire.to)
+        if (path.length && !this.conflict(path, net)) return path
+      }
+    }
+    return []
   }
 }
