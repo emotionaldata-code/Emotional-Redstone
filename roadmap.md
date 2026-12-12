@@ -2,7 +2,7 @@
 
 L'obiettivo è eseguire nel simulatore programmi scritti in un nostro linguaggio e risolvere problemi in stile Advent of Code. Il primo programma completo dovrà **leggere una sequenza di interi, sommarli, stampare il risultato e fermarsi**. Leggendo un numero alla volta potremo elaborare anche input più lunghi della RAM.
 
-**Fasi 4.5–4.7 completate in locale.** Il mondo `CPU 32 bit` esegue un programma precaricato che somma 7 e 5. Per la prossima fase servono un caricatore e una console per i dati. I circuiti a bus sono una nuova libreria. Le pubblicazioni precedenti sul server remoto appartengono alla prima versione.
+**Fasi 4.5–4.8 completate.** Il mondo pubblico `CPU 32 bit` esegue un programma precaricato che somma 7 e 5.
 
 ## Architettura di riferimento
 
@@ -97,14 +97,31 @@ node --import tsx scripts/test-cpu.mjs --full
 
 Le prove verificano 38.116 casi sui chip, la scrittura e rilettura di 4.096 parole e dieci programmi con RAM piccola. La modalità completa prova nove programmi con RAM 4096×32, incluso il passaggio fra gli indirizzi 2.047 e 2.048. La prova in streaming con RAM piccola somma 4.097 interi da −1.024 a 3.072, ottenendo 4.195.328.
 
-## 5. Input, output e linguaggio
+## Fase 4.8 — Prestazioni
+
+- [x] Frequenza effettiva in gioco, benchmark isolato tramite API e quattro profili di velocità con `/set-mode`. Il simulatore riserva fino a 8 ms per frame, con un controllo del tempo durante l’esecuzione.
+
+## Fase 4.9 — Clock e simulazione
+
+- [ ] Ridurre il periodo del clock e il costo del percorso di simulazione mantenendo il ritardo fisico di ogni NAND.
+
+## Fase 4.10 — Memoria programma
+
+- [ ] Portare la capacità da 16 a 512 istruzioni.
+
+## 5. Assembler, IDE, debugger e console
 
 - [x] **Interfaccia di ingresso e uscita.** Esporre dato, disponibilità e conferma di lettura o scrittura. Se il dato tarda, la CPU deve attendere senza consumarlo due volte. Dedicare un flag alla fine dell'input e un salto condizionale (`JEOF`) per distinguerla dalla lettura di uno zero.
 - [ ] **Collegamento al simulatore.** Fornire le parole di input da un file e raccogliere le uscite in una console. Il simulatore gestisce il trasferimento, la CPU esegue il programma.
 - [ ] **Assembler e caricatore.** Tradurre istruzioni ed etichette in parole binarie, caricarle nella memoria programma e avviare il PC dall'indirizzo zero.
+
+## 6. Linguaggio Red e compilatore live
+
 - [ ] **Stack e funzioni.** Riservare un registro come puntatore allo stack, definire dove salvare parametri e indirizzo di ritorno e implementare chiamate e ritorni.
 - [ ] **Linguaggio e compilatore.** Iniziare con interi, variabili, espressioni, `if`, `while`, `read` e `print`. Aggiungere poi array, funzioni e gestione del testo.
 - [ ] **Libreria per i problemi di programmazione.** Implementare conversione decimale, moltiplicazione, divisione, resto e aritmetica su più parole per risultati oltre i 32 bit. Valutare acceleratori hardware dopo aver misurato i programmi reali.
+
+## 7. Advent of Code
 
 **Traguardo finale.** Compilare il programma di somma e farlo girare sulla CPU simulata. Con input `12, 0, -5, 9` deve stampare `16` una sola volta e fermarsi. Ripetere con input vuoto e con più di 4.096 numeri, poi affrontare un problema completo di Advent of Code.
 

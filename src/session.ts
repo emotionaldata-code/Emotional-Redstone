@@ -14,7 +14,7 @@ export type Action =
   | { type: 'create-chip'; name: string; region: Region }
   | { type: 'rate'; rate: number }
 export type Command = { request: number; action: Action }
-type Header = { tick: number; running: boolean; rate: number; request?: number }
+type Header = { effective: number; tick: number; running: boolean; rate: number; request?: number }
 export type Snapshot = Header & {
   type: 'snapshot'
   catalogue: ChipInfo[]
@@ -34,6 +34,7 @@ export type Update = Snapshot | (Header & (
 
 export const DEFAULT_RATE = 10_000
 export const MAX_RATE = 1_000_000
+export const rates = { debug: 2_000, normale: 50_000, veloce: 100_000, turbo: MAX_RATE }
 export type Checkpoint = { circuit: Edit; simulation: Simulation; running: boolean; rate: number }
 
 export class Session {
@@ -41,6 +42,9 @@ export class Session {
   private running: boolean
   private rate: number
   private elapsed = 0
+  private sampleMs = 0
+  private sampleTicks = 0
+  private effective = 0
   private path: string[] = []
   private lens?: { nets: number[]; values: Uint8Array }
 
@@ -58,7 +62,7 @@ export class Session {
   }
 
   status(request?: number): Header {
-    return { tick: this.lab.sim.tick, running: this.running, rate: this.rate, request }
+    return { effective: this.effective, tick: this.lab.sim.tick, running: this.running, rate: this.rate, request }
   }
 
   snapshot(request?: number): Snapshot {
@@ -104,15 +108,27 @@ export class Session {
     return { ...this.status(request), type: 'signals', values }
   }
 
+  private resetRate() {
+    this.elapsed = this.sampleMs = this.sampleTicks = this.effective = 0
+  }
+
   frame(ms: number): Update | undefined {
     if (!this.running) return
+    this.sampleMs += ms
     this.elapsed += Math.min(ms, 250) * this.rate / 1000
     const ticks = Math.floor(this.elapsed)
     if (!ticks) return
     this.elapsed -= ticks
     // Bound a room's share of the 25 ms server frame. Under load the
     // simulated clock slows down instead of accumulating catch-up work.
-    return this.advance(ticks, undefined, 8)
+    const before = this.lab.sim.tick
+    const update = this.advance(ticks, undefined, 8)
+    this.sampleTicks += update.tick - before
+    if (this.sampleMs >= 500) {
+      this.effective = update.effective = Math.round(this.sampleTicks * 1000 / this.sampleMs)
+      this.sampleTicks = this.sampleMs = 0
+    }
+    return update
   }
 
   command({ request, action }: Command): Update {
@@ -146,19 +162,19 @@ export class Session {
         case 'pause':
         case 'continue': {
           const running = action.type === 'continue'
-          if (this.running !== running) this.elapsed = 0
+          if (this.running !== running) this.resetRate()
           this.running = running
           return this.advance(0, request)
         }
         case 'step':
           this.running = false
-          this.elapsed = 0
+          this.resetRate()
           return this.advance(1, request)
         case 'rate':
           if (!Number.isInteger(action.rate) || action.rate < 1 || action.rate > MAX_RATE)
             throw Error('Velocità non valida.')
           this.rate = action.rate
-          this.elapsed = 0
+          this.resetRate()
           return this.advance(0, request)
         case 'create-chip':
           lab.library.create(action.name, lab.capture(action.region))

@@ -228,3 +228,7 @@ Restituisce metadati del chip, `warnings,dryRun,version`. Il chip resta privato.
 - HTTP 400 formato, 401 sessione, 403 origine, 404 risorsa assente o altrui,
   409 conflitto, 413 limite, 422 circuito o riferimento non valido, 428 versione
   mancante, 429 frequenza o coda. Gli errori HTTP generali includono `message`.
+
+## Prestazioni
+
+`POST /worlds/:id/benchmark` con `{"mode":"veloce","set":{"Abilita":1}}` simula 20 frame da 25 ms sul checkpoint privato senza salvarlo. Sono facoltativi `set` e `version`. Scegli `debug`, `normale`, `veloce` o `turbo`. Restituisce `rate` richiesto, `ticks` completati, `effective` in tick/s stimati su 500 ms di gioco, `elapsedMs` realmente impiegati dal worker, `version`, `mode` e `stable`. Un circuito stabile salta i tick inattivi. Per misurare un carico sostenuto usa un programma in loop. La stima esclude rete, rendering e attese tra frame. L’HUD usa invece il tempo reale fra aggiornamenti.

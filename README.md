@@ -65,6 +65,7 @@ Scrivi il comando in chat e premi **Invio**. Usa **Tab** per completare comandi 
 | Comando | Azione |
 |---|---|
 | `/help` | Elenca i comandi |
+| `/set-mode normale` | Debug 2.000, Normale 50.000, Veloce 100.000 o Turbo fino a 1.000.000 tick/s. Tab completa il nome. L’HUD misura i tick/s effettivi ogni mezzo secondo. In visita le modifiche restano locali. |
 | `/set-tick 20` | Imposta la frequenza obiettivo da 1 a 1.000.000 tick/s. I nuovi mondi partono a 10.000 tick/s. |
 | `/pause` | Ferma i tick automatici |
 | `/step` | Avanza di un tick e resta in pausa |

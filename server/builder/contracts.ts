@@ -63,6 +63,7 @@ const step = z.strictObject({
 }).refine(value => Object.keys(value).length > 0, 'Step vuoto.')
 const steps = z.array(step).min(1).max(4096)
 const limits = { maxTicks: ticks.positive().default(100_000), settleTicks: ticks.positive().default(1024) }
+export const benchmark = z.strictObject({ version, mode: z.enum(['debug','normale','veloce','turbo']), set: bits.optional() })
 export const simulate = z.strictObject({ ...limits, version, persist: z.boolean().default(false), steps })
 export const tests = z.strictObject({
   ...limits, version, cases: z.array(z.strictObject({

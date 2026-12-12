@@ -4,8 +4,8 @@ import './style.css'
 import { iconFor } from './assets'
 import { Editor, type Item } from './editor'
 import { currentVisit, lobby, saveVisit, type WorldConnection, type WorldEntry } from './lobby'
-import { unpackUpdate, type WorldAction, type WorldCommand, type WorldUpdate } from './protocol'
-import { MAX_RATE, type Action } from './session'
+import { unpackUpdate, type WorldAction, type WorldCommand } from './protocol'
+import { MAX_RATE, rates, type Action, type Update } from './session'
 import { controls, markup, names, probeIcon } from './ui'
 import { startVisit } from './visit'
 import { display, parseWord, readBus, widthOf, type Format } from './bus'
@@ -30,6 +30,7 @@ const portField = $<HTMLInputElement>('port-name')
 const chipCommands = ['/create-chip', '/publish-chip', '/unpublish-chip']
 const commands = [
   ['/help', 'Elenca i comandi'],
+  ['/set-mode [nome]', 'Debug, Normale, Veloce o Turbo'],
   ['/set-tick [intero]', `Imposta i tick/s da 1 a ${MAX_RATE}`],
   ['/create-chip', 'Seleziona un volume e salvalo come chip'],
   ['/pause', 'Ferma il tick automatico'],
@@ -56,7 +57,7 @@ function run(view: Editor, onHome: (message?: string) => void) {
   const editable = () => !visitChipId && !inspecting()
   const allowedCommands = () => commands.filter(([syntax]) => {
     const cmd = syntax.split(' ')[0]
-    return visitChipId ? cmd === '/help' || cmd === '/home' : !inspecting() || !chipCommands.includes(cmd)
+    return editable() || !chipCommands.includes(cmd)
   })
   const defaultSlots: (Item | undefined)[] = ['wire', 'lever', 'lamp', 'nand', 'probe', 'splitter', undefined, undefined]
   let slots = [...defaultSlots]
@@ -84,10 +85,11 @@ function run(view: Editor, onHome: (message?: string) => void) {
   }
 
   function send(action: WorldAction, response: { pos?: Vec; circuit?: boolean; chat?: string; chip?: boolean } = {}) {
-    if (!room || !view.state) return
+    if ((!room && !preview) || !view.state) return
     const id = ++request
     responses.set(id, response)
-    room.send('command', { request: id, action } satisfies WorldCommand)
+    if (preview) return preview.command({ request: id, action: action as Action })
+    room?.send('command', { request: id, action } satisfies WorldCommand)
   }
 
   function renderChat() {
@@ -136,7 +138,7 @@ function run(view: Editor, onHome: (message?: string) => void) {
       chatField.value = input
       chatField.select()
     }
-    if (visitChipId && !allowedCommands().some(([cmd]) => cmd === command)) {
+    if (visitChipId && !allowedCommands().some(([cmd]) => cmd.split(' ')[0] === command)) {
       error('Mondo in sola visita. Usa /home per uscire.')
       return
     }
@@ -152,6 +154,12 @@ function run(view: Editor, onHome: (message?: string) => void) {
       case '/help':
         message(allowedCommands().map(([syntax, description]) => syntax + ' · ' + description).join('\n'))
         return
+      case '/set-mode': {
+        const mode = args.toLowerCase()
+        if (!Object.hasOwn(rates, mode)) return error('Uso: /set-mode debug | normale | veloce | turbo')
+        send({ type: 'rate', rate: rates[mode as keyof typeof rates] }, { chat: 'Modalità ' + mode + '.' })
+        break
+      }
       case '/set-tick': {
         const rate = Number(args)
         if (!/^\d+$/.test(args) || rate < 1 || rate > MAX_RATE) {
@@ -192,7 +200,8 @@ function run(view: Editor, onHome: (message?: string) => void) {
     if (!completion) {
       const input = chatField.value.trimStart()
       const prefix = ['/publish-chip ', '/unpublish-chip '].find(prefix => input.startsWith(prefix))
-      const choices = prefix && editable()
+      const choices = input.startsWith('/set-mode ') ? Object.keys(rates).map(name => '/set-mode ' + name)
+        : prefix && editable()
         ? (view.state?.catalogue ?? []).map(chip => prefix + chip.name)
         : allowedCommands().map(([syntax]) => syntax.split(' ')[0] + (syntax.includes(' ') ? ' ' : ''))
       completion = { choices: choices.filter(choice => choice.toLowerCase().startsWith(input.toLowerCase())), index: -1 }
@@ -376,9 +385,9 @@ function run(view: Editor, onHome: (message?: string) => void) {
     setText($('chip-path'), state.path.join(' › '))
     hotbar.hidden = $('inventory').hidden = !editable()
     $('ports-hint').hidden = !view.hasPorts
-    $('paused').hidden = running || !!visitChipId
-    $('tick-rate').hidden = !!visitChipId
-    setText($('tick-rate'), rate + ' tick/s')
+    $('paused').hidden = running
+    const speed = Object.entries(rates).find(([, target]) => rate === target)?.[0]
+    setText($('tick-rate'), (speed ?? rate.toLocaleString('it-IT')) + ' · ' + state.effective.toLocaleString('it-IT') + ' tick/s')
   }
 
   function renderAim() {
@@ -458,12 +467,6 @@ function run(view: Editor, onHome: (message?: string) => void) {
     if (block?.kind === 'lever' || block?.kind === 'lamp') return block
   }
 
-  function interact(action: Action) {
-    if (!preview) return send(action)
-    preview.command(action)
-    renderState()
-  }
-
   const busForm = $<HTMLFormElement>('bus-form')
   const field = $<HTMLInputElement>('bus-value')
   function configure(block?: Block) {
@@ -510,7 +513,7 @@ function run(view: Editor, onHome: (message?: string) => void) {
     busForm.onsubmit = e => {
       e.preventDefault()
       try {
-        if (block) interact({ type: 'set', id: block.id, value: String(number()) })
+        if (block) send({ type: 'set', id: block.id, value: String(number()) })
         else if (split) {
           const parts = field.value.split('+').map(v => widthOf(Number(v)))
           if (parts.length < 2) throw Error('Servono almeno due sezioni.')
@@ -609,8 +612,7 @@ function run(view: Editor, onHome: (message?: string) => void) {
     } catch { open('menu') }
   }
 
-  function receive(payload: WorldUpdate) {
-    const update = unpackUpdate(payload)
+  function receive(update: Update) {
     const id = update.request
     const response = id === undefined ? undefined : responses.get(id)
     if (id !== undefined) responses.delete(id)
@@ -637,7 +639,7 @@ function run(view: Editor, onHome: (message?: string) => void) {
       if (mode === 'items') renderCatalogue()
       enter.disabled = false
     } else if (view.state) {
-      Object.assign(view.state, { tick: update.tick, running: update.running, rate: update.rate })
+      Object.assign(view.state, { effective: update.effective, tick: update.tick, running: update.running, rate: update.rate })
       view.apply(update.values, update.lever)
     }
     if (response?.chat) message(response.chat)
@@ -822,7 +824,7 @@ function run(view: Editor, onHome: (message?: string) => void) {
       if (code === 'Enter' && !e.repeat) {
         const b = inputs[cursor]
         if ((b.width ?? 1) > 1) configure(b)
-        else interact({ type: 'toggle', id:b.id })
+        else send({ type: 'toggle', id:b.id })
       } else if (code !== 'Enter') {
         cursor = (cursor + (code === 'ArrowDown' ? 1 : -1) + inputs.length) % inputs.length
         renderPorts()
@@ -834,13 +836,13 @@ function run(view: Editor, onHome: (message?: string) => void) {
     if (!e.repeat && code === 'KeyI' && !view.chipSelection) {
       view.refresh()
       const block = aimedBlock()
-      if (block?.kind.startsWith('chip-')) interact({ type: 'inspect', id: block.id })
+      if (block?.kind.startsWith('chip-')) send({ type: 'inspect', id: block.id })
       else announce('Punta un chip.')
       return
     }
     if (code === 'KeyC' && !e.repeat && !view.chipSelection) { view.cycle(); return }
     if (inspecting()) {
-      if (code === 'KeyO' && !e.repeat) interact({ type: 'inspect' })
+      if (code === 'KeyO' && !e.repeat) send({ type: 'inspect' })
       if (code !== 'Escape') return
     }
     if (visitChipId && code !== 'Escape' && code !== 'KeyQ') return
@@ -878,7 +880,7 @@ function run(view: Editor, onHome: (message?: string) => void) {
         const block = aimedPort()
         if (block?.kind !== 'lever') announce('Punta una leva.', aim?.point)
         else if ((block.width ?? 1) > 1) configure(block)
-        else interact({ type: 'toggle', id: block.id })
+        else send({ type: 'toggle', id: block.id })
         break
       }
       case 'KeyX':
@@ -1007,13 +1009,13 @@ function run(view: Editor, onHome: (message?: string) => void) {
     $('hud').hidden = start.hidden = false
     renderChat()
     if ('chipId' in entry) {
-      preview = startVisit(entry, view)
+      preview = startVisit(entry, receive)
       view.onFrame = preview.frame
       enter.disabled = false
       renderState()
       return
     }
-    entry.room.onMessage('update', payload => { if (room === connection) receive(payload) })
+    entry.room.onMessage('update', payload => { if (room === connection) receive(unpackUpdate(payload)) })
     entry.room.onLeave(() => { if (room === connection) void leaveWorld(true) })
     entry.room.send('sync')
   }

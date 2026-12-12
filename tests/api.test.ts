@@ -77,6 +77,10 @@ it('costruisce AND, latch e PC a 4 bit usando solo HTTP', async () => {
   const { ids } = await api(source + '/blueprint', and)
   expect(await api(source + '/test', { cases })).toMatchObject({ executed: 4, passed: 4, failed: 0 })
   const saved = await api(source)
+  expect(await api(source + '/benchmark', { mode: 'normale', set: { A: 1 } })).toMatchObject({
+    rate: 50000, effective: 50000, ticks: 25000, stable: true
+  })
+  await api(source + '/benchmark', { mode: 'invalid' }, 400)
   expect(saved.junctions).toHaveLength(1)
   const steps = [{ set: { A: 1, [ids.B]: 1 }, settle: true, read: [ids.n + '.Y', 'net:0'], snapshot: true, expect: { Y: 1 } }]
   expect(await api(source + '/simulate', { steps })).toMatchObject({

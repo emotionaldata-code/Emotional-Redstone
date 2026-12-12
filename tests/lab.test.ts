@@ -156,6 +156,14 @@ describe('Sessione', () => {
     expect(session.frame(250)).toMatchObject({ tick: saved.simulation.tick + MAX_RATE / 4 })
   })
 
+  it('misura i tick eseguiti sul tempo reale anche dopo uno stallo e azzera il campione in pausa', () => {
+    const session = new Session()
+    expect(session.frame(500)).toMatchObject({ effective: DEFAULT_RATE / 2 })
+    expect(session.frame(250)).toMatchObject({ effective: DEFAULT_RATE / 2 })
+    expect(session.frame(250)).toMatchObject({ effective: DEFAULT_RATE })
+    expect(session.command({ request: 1, action: { type: 'pause' } })).toMatchObject({ effective: 0 })
+  })
+
   it('imposta la frequenza e controlla i tick con pausa, passo singolo e ripresa', () => {
     const session = new Session()
     let request = 0

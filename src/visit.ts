@@ -1,10 +1,9 @@
-import type { Editor } from './editor'
 import { Library } from './lab'
 import { unpackLayout, type WorldPreview } from './protocol'
-import { Session, type Action, type Snapshot } from './session'
+import { Session, type Command, type Update } from './session'
 import type { Kind } from './world'
 
-export function startVisit(preview: WorldPreview, view: Editor) {
+export function startVisit(preview: WorldPreview, receive: (update: Update) => void) {
   const library = new Library()
   const keys = new Map<string, Kind>()
   function unpack(data: WorldPreview['layout']) {
@@ -17,17 +16,13 @@ export function startVisit(preview: WorldPreview, view: Editor) {
     circuit: { layout: unpack(preview.layout), serial: 0 },
     simulation: preview.simulation, rate: preview.rate, running: true
   })
-  const show = (state: Snapshot) => view.setState({ ...state, values:state.values.slice() })
+  function show(update?: Update) {
+    if (update?.type === 'snapshot') update.values = update.values.slice()
+    if (update) receive(update)
+  }
   show(session.snapshot())
   return {
-    command(action: Action) {
-      const result = session.command({ request: 0, action })
-      if (result.type === 'snapshot') show(result)
-      else if (result.type === 'signals') view.apply(result.values, result.lever)
-    },
-    frame(ms: number) {
-      const result = session.frame(ms)
-      if (result?.type === 'signals' && result.values.length) view.apply(result.values)
-    }
+    command: (command: Command) => show(session.command(command)),
+    frame: (ms: number) => show(session.frame(ms))
   }
 }

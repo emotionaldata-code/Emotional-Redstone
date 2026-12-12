@@ -4,12 +4,13 @@ import { z } from 'zod'
 import { libraryJob } from '../library'
 import { WorldRoom } from '../room'
 import { findWorld } from '../store'
-import { blueprint, createChip, credentials, simulate, tests, validate, worldName } from './contracts'
+import { benchmark, blueprint, createChip, credentials, simulate, tests, validate, worldName } from './contracts'
 import type { Job } from './service'
 
 const endpoints: [Job['operation'], string, z.ZodType?][] = [
   ['worlds', '/worlds'], ['world', '/worlds/:id'], ['chips', '/chips'], ['chip', '/chips/:id'],
   ['blueprint', '/worlds/:id/blueprint', blueprint], ['validate', '/worlds/:id/validate', validate],
+  ['benchmark', '/worlds/:id/benchmark', benchmark],
   ['simulate', '/worlds/:id/simulate', simulate], ['testWorld', '/worlds/:id/test', tests],
   ['testChip', '/chips/:id/test', tests], ['createChip', '/worlds/:id/chips', createChip]
 ]

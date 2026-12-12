@@ -1,3 +1,4 @@
+import { rates } from '../../src/session'
 import { and, asc, count, eq } from 'drizzle-orm'
 import { DriverConflict } from '../../src/compiler'
 import { Lab } from '../../src/lab'
@@ -5,13 +6,13 @@ import { OccupiedCell } from '../../src/world'
 import { chips, worlds } from '../schema'
 import { db, loadLibrary, readWorld, saveChip, saveWorld } from '../store'
 import { build, route } from './blueprint'
-import { type Blueprint, blueprint, createChip, fail, Failure, parse, simulate, tests, validate } from './contracts'
+import { type Blueprint, benchmark, blueprint, createChip, fail, Failure, parse, simulate, tests, validate } from './contracts'
 import { capture, describe, inspect, warnings } from './inspect'
 import { run } from './run'
 
 export type Job = {
   type: 'builder'; owner: number; id: string; body: unknown
-  operation: 'worlds' | 'world' | 'chips' | 'chip' | 'blueprint' | 'validate' | 'simulate' | 'testWorld' | 'testChip' | 'createChip'
+  operation: 'worlds' | 'world' | 'chips' | 'chip' | 'blueprint' | 'validate' | 'benchmark' | 'simulate' | 'testWorld' | 'testChip' | 'createChip'
 }
 export type Reply = { status: number; json: string }
 const reply = (data: unknown, status = 200): Reply => ({ status, json: JSON.stringify(data) })
@@ -51,6 +52,18 @@ function execute({ operation, owner, id, body }: Job): Reply {
     const input = parse(tests, body)
     check(input.version)
     return reply({ version, ...run(lab, input) })
+  }
+  if (operation === 'benchmark') {
+    const { mode, set, version: expected } = parse(benchmark, body)
+    check(expected)
+    if (set) run(lab, parse(simulate, { steps: [{ set }] }))
+    session.command({ request: 1, action: { type: 'rate', rate: rates[mode] } })
+    session.command({ request: 2, action: { type: 'continue' } })
+    const before = lab.sim.tick
+    const start = performance.now()
+    for (let frame = 0; frame < 20; frame++) session.frame(25)
+    return reply({ version, mode, rate: rates[mode], effective: session.status().effective,
+      ticks: lab.sim.tick - before, elapsedMs: performance.now() - start, stable: lab.sim.stable })
   }
   if (operation === 'simulate') {
     const input = parse(simulate, body)
